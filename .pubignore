@@ -1,0 +1,20 @@
+# Kept in the repository, left out of the published package.
+tool/
+.github/
+example/assets/models/
+test/fixtures/
+coverage/
+build/
+.dart_tool/
+
+# A .pubignore replaces .gitignore for publishing, so repeat what git ignores.
+/pubspec.lock
+.flutter-plugins-dependencies
+.idea/
+*.iml
+.DS_Store
+**/local.properties
+**/.gradle/
+example/build/
+example/android/app/build/
+example/assets/eval/

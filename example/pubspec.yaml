@@ -1,0 +1,26 @@
+name: id_document_ocr_example
+description: "OCR Lab: measures id_document_ocr on real cards. Keeps counts only."
+publish_to: 'none'
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  id_document_ocr:
+    path: ../
+  image_picker: ^1.2.0
+  shared_preferences: ^2.5.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/

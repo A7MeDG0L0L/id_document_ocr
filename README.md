@@ -1,0 +1,101 @@
+# id_document_ocr
+
+On-device OCR for identity documents. Version 0.1 reads the **Egyptian national ID card**:
+- the Arabic name (first, second and third name);
+- the 14-digit national number, which is checked before it is returned.
+
+The reader runs [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models on
+[ONNX Runtime](https://onnxruntime.ai). Images and results never leave the device. There is no network call, no
+cloud service and no telemetry; ONNX Runtime is pinned to 1.28.0, before telemetry was added.
+
+> **Status: development preview (0.1.0-dev).**
+> - Android only (minSdk 24). iOS is planned.
+> - Accuracy on real cards is being measured with the example app. Treat every value as a suggestion the user confirms.
+
+## What it does
+- Reads the front (name and national number) and the back (national number again).
+- **Checks the national number:**
+  - exactly 14 digits;
+  - a real birth date that is not in the future;
+  - a known governorate code;
+  - the front and back numbers agree.
+
+  A number that fails a check comes back as **unread**, never as a guess.
+- **Derives** birth date, sex and governorate from the national number.
+- **Keeps compound names together:** «عبد الله», «أبو بكر» and «نور الدين» each count as one name.
+- **Needs no Google Play Services**, so it should work on Huawei phones without them. Not yet tested on one.
+
+## Usage
+
+```dart
+import 'package:id_document_ocr/id_document_ocr.dart';
+
+final reader = await EgyptianIdReader.create(); // loads the bundled models once
+
+// cardRegion = the card's rectangle in the photo, as fractions (0..1)
+// of the decoded image. Pass it from your capture UI (e.g. a guide frame).
+final front = await reader.readFront(frontJpegBytes, cardRegion: frontRect);
+final back = await reader.readBack(backJpegBytes, cardRegion: backRect);
+
+final result = EgyptianIdResult.merge(front, back);
+if (result.nationalId.isRead) {
+  final id = result.nationalId.value!;
+  print(id.digits);      // 14 Western digits
+  print(id.birthDate);   // from the number
+  print(id.sex);         // NationalIdSex.male / .female
+}
+print(result.firstName.value);  // null when unread
+print(result.nationalIdMatchesBack); // true, false or null (one side only)
+
+await reader.dispose();
+```
+
+Each field is a `FieldResult`:
+- `status` is `read` or `unread`.
+- `value` holds the field when it was read.
+- `confidence` runs from 0 to 1.
+- For the national number, `votes`/`reads` say how many reads agreed.
+
+Show unread fields as empty, and ask the user to type them.
+
+### Threading
+- **Model calls** go through a platform channel, so the reader must be used from the root isolate.
+- **Image processing** (decoding aside) runs in short-lived background isolates.
+
+### Capture tips
+- Crop to the card. `cardRegion` should hug the card's edges.
+- Have the user hold the card flat, in even light, filling most of the frame.
+- Reading time on real phones is still being measured. On an Android emulator on a laptop, a synthetic card took
+  about 1 s for the front and 0.3 s for the back.
+
+## Models
+
+The package bundles about 13 MB of models:
+
+| Model | Source | Size |
+|---|---|---|
+| PP-OCRv5 mobile text detector | PaddleOCR, Apache-2.0 | 4.8 MB |
+| PP-OCRv5 Arabic recognizer, fine-tuned on synthetic printed Arabic lines, including Arabic-Indic digits | [EGY-OCR](https://github.com/engkerolesfarouk-eng/EGY-OCR), Apache-2.0 | 8.0 MB |
+
+Sources and checksums are in [MODELS.md](MODELS.md). Pass your own models with `OcrModels(...)`, using an asset,
+a file or bytes.
+
+## Measuring accuracy: the example app
+
+`example/` is an **OCR Lab**. Install it on a real phone and test real cards (with the owners' consent):
+1. Photograph the front and the back.
+2. Drag the box onto the card's edges.
+3. Mark each value as right or wrong.
+
+It compares the bundled recognizer with the stock PaddleOCR one, using a tight crop and a looser crop. It keeps
+**only totals**: photos and read values are discarded after each card.
+
+## Roadmap
+- Accuracy report on real cards.
+- iOS support.
+- Passport reader (ICAO 9303 machine-readable zone).
+- Card detection, so `cardRegion` becomes optional.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for the bundled third-party models.

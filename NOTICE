@@ -1,0 +1,21 @@
+id_document_ocr
+Copyright 2026 Ahmed Galal
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It bundles and adapts the following third-party work:
+
+1. PaddleOCR PP-OCRv5 text detection model (assets/models/det_ppocrv5_mobile_v1.onnx)
+   Source: https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx
+   Copyright PaddlePaddle Authors. Licensed under the Apache License, Version 2.0.
+
+2. Arabic text recognition model (assets/models/rec_arabic_egyocr_v1.onnx) and its
+   character dictionary (assets/models/ppocrv5_arabic_dict_v1.txt), from EGY-OCR
+   Source: https://github.com/engkerolesfarouk-eng/EGY-OCR (commit 079c571189c8f8b347424c889e39eb9cd7ff9447)
+   Copyright 2026 Keroles Farouk. Licensed under the Apache License, Version 2.0.
+   The recognizer is a fine-tuned version of the PaddleOCR PP-OCRv5 Arabic
+   recognizer (Copyright PaddlePaddle Authors, Apache License, Version 2.0).
+
+3. ONNX Runtime (com.microsoft.onnxruntime:onnxruntime-android), resolved from
+   Maven Central at build time and not redistributed in this package.
+   Copyright Microsoft Corporation. Licensed under the MIT License.
