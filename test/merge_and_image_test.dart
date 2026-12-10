@@ -50,26 +50,6 @@ void main() {
       expect(r2.nationalId.value?.digits, b);
     });
 
-    test('one side only with a failing check digit: unread unless allowed', () {
-      final good = synthetic();
-      final badCheck = (int.parse(good[13]) + 1) % 10;
-      final bad = synthetic(check: badCheck);
-      final r = EgyptianIdResult.merge(
-          front(const FieldResult.unread()), back(read(bad)));
-      expect(r.nationalId.isRead, isFalse);
-      expect(r.nationalId.raw, bad);
-      final lenient = EgyptianIdResult.merge(
-          front(const FieldResult.unread()), back(read(bad)), false);
-      expect(lenient.nationalId.value?.digits, bad);
-    });
-
-    test('both sides agreeing do not need the check digit', () {
-      final bad = synthetic(check: (int.parse(synthetic()[13]) + 1) % 10);
-      final r = EgyptianIdResult.merge(front(read(bad)), back(read(bad)));
-      expect(r.nationalId.value?.digits, bad);
-      expect(r.nationalIdMatchesBack, isTrue);
-    });
-
     test('neither side read', () {
       final r = EgyptianIdResult.merge(front(const FieldResult.unread()));
       expect(r.nationalId.isRead, isFalse);

@@ -123,18 +123,8 @@ class EgyptianIdResult {
   /// The number is read when one side gives a valid number and the other
   /// side does not contradict it. When both sides give different valid
   /// numbers, the number is unread rather than a guess.
-  ///
-  /// A number that only one side gave (not confirmed by the other) is kept
-  /// only when its check digit matches, unless
-  /// [requireCheckDigitWhenUnconfirmed] is false. A single misread digit can
-  /// still pass the date and governorate checks; the check digit usually
-  /// catches it. The formula itself is unofficial, so apps that see real
-  /// cards fail it can turn this off.
-  factory EgyptianIdResult.merge(
-    EgyptianIdFront front, [
-    EgyptianIdBack? back,
-    bool requireCheckDigitWhenUnconfirmed = true,
-  ]) {
+  factory EgyptianIdResult.merge(EgyptianIdFront front,
+      [EgyptianIdBack? back]) {
     final f = front.nationalId;
     final b = back?.nationalId;
     final FieldResult<EgyptianNationalId> id;
@@ -152,10 +142,7 @@ class EgyptianIdResult {
               raw: '${f.value!.digits} / ${b.value!.digits}');
     } else if (f.isRead || (b != null && b.isRead)) {
       matches = null;
-      final single = f.isRead ? f : b!;
-      id = single.value!.checkDigitMatches || !requireCheckDigitWhenUnconfirmed
-          ? single
-          : FieldResult<EgyptianNationalId>.unread(raw: single.value!.digits);
+      id = f.isRead ? f : b!;
     } else {
       matches = null;
       id = FieldResult<EgyptianNationalId>.unread(raw: f.raw ?? b?.raw);
@@ -381,14 +368,11 @@ class EgyptianIdReader {
     if (votes.isEmpty) {
       return FieldResult<EgyptianNationalId>.unread(raw: raw);
     }
-    // Most votes wins; on a tie prefer a number whose check digit matches,
-    // then the higher confidence.
-    bool checks(String digits) =>
-        EgyptianNationalId.tryParse(digits)!.checkDigitMatches;
+    // Most votes wins (every candidate already passed the check digit), then
+    // the higher confidence.
     final winner = votes.keys.reduce((a, b) {
       final byVotes = votes[a]!.compareTo(votes[b]!);
       if (byVotes != 0) return byVotes > 0 ? a : b;
-      if (checks(a) != checks(b)) return checks(a) ? a : b;
       return confidence[a]! >= confidence[b]! ? a : b;
     });
     return FieldResult.read(

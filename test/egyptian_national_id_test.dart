@@ -95,12 +95,13 @@ void main() {
           isNull);
     });
 
-    test('a wrong check digit is only a hint', () {
+    test('a wrong check digit is rejected unless allowed', () {
       final s = synthetic();
-      final wrong = (int.parse(s[13]) + 1) % 10;
-      final id =
-          EgyptianNationalId.tryParse(synthetic(check: wrong), today: today)!;
-      expect(id.checkDigitMatches, isFalse);
+      final bad = synthetic(check: (int.parse(s[13]) + 1) % 10);
+      expect(EgyptianNationalId.tryParse(bad, today: today), isNull);
+      final lenient = EgyptianNationalId.tryParse(bad,
+          today: today, requireCheckDigit: false)!;
+      expect(lenient.checkDigitMatches, isFalse);
     });
   });
 
