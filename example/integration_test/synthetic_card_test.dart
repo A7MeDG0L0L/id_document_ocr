@@ -121,7 +121,8 @@ void main() {
           final b64 = base64Encode(bytes);
           for (var i = 0; i < b64.length; i += 800) {
             // ignore: avoid_print
-            print('SYNTH:$name:${b64.substring(i, i + 800 > b64.length ? b64.length : i + 800)}');
+            print(
+                'SYNTH:$name:${b64.substring(i, i + 800 > b64.length ? b64.length : i + 800)}');
           }
         }
       }
@@ -150,7 +151,7 @@ void main() {
     expect(result.nationalIdMatchesBack, isTrue);
     expect(result.firstName.value, 'يوسف');
     expect(result.secondName.value, 'محمود');
-    expect(result.thirdName.value, 'عبد الحميد');
+    expect(result.thirdName.value, 'عبدالحميد');
     expect(result.front.titleFound, isTrue);
   });
 }

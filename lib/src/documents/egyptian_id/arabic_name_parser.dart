@@ -20,6 +20,11 @@ const Set<String> _bindForward = {'عبد', 'ابو', 'أبو'};
 /// Words that bind to the preceding word in a compound name (نور الدين).
 const Set<String> _bindBackward = {'الله', 'الدين'};
 
+/// Letters that never join the letter after them.
+const Set<String> _nonConnecting = {
+  'ا', 'أ', 'إ', 'آ', 'د', 'ذ', 'ر', 'ز', 'و', 'ؤ', 'ء', 'ة', //
+};
+
 /// The first three parts of an Egyptian name.
 @immutable
 class ParsedArabicName {
@@ -51,12 +56,20 @@ List<String> splitNameUnits(String line) {
   String? pending;
   for (final word in words) {
     if (pending != null) {
-      units.add('$pending $word');
+      // The card prints «عبد» joined to the name it binds («عبدالحميد»);
+      // «أبو» goes either way, so it keeps its space.
+      units.add(pending == 'عبد' ? '$pending$word' : '$pending $word');
       pending = null;
     } else if (_bindForward.contains(word)) {
       pending = word;
     } else if (_bindBackward.contains(word) && units.isNotEmpty) {
-      units[units.length - 1] = '${units.last} $word';
+      // «الله»/«الدين» are printed joined after a letter that doesn't
+      // connect forward («نورالدين»), with a space after one that does
+      // («سيف الدين»).
+      final last = units.last;
+      final joined = _nonConnecting.contains(last[last.length - 1]);
+      units[units.length - 1] =
+          joined ? '${units.last}$word' : '${units.last} $word';
     } else {
       units.add(word);
     }
@@ -82,11 +95,11 @@ ParsedArabicName parseEgyptianName(List<String> lines) {
   if (usable.isEmpty) return const ParsedArabicName(null, null, null);
   if (usable.length == 1) {
     final units = splitNameUnits(usable.first);
-    return ParsedArabicName(
-      units.isNotEmpty ? units[0] : null,
-      units.length > 1 ? units[1] : null,
-      units.length > 2 ? units[2] : null,
-    );
+    // The first line holds one name; a lone line of several is the second
+    // line (the detector missed a short first name): the first name stays
+    // unread rather than taking the father's.
+    if (units.length >= 2) return ParsedArabicName(null, units[0], units[1]);
+    return ParsedArabicName(units.isNotEmpty ? units[0] : null, null, null);
   }
   final first = splitNameUnits(usable[0]).join(' ');
   final rest = splitNameUnits(usable[1]);

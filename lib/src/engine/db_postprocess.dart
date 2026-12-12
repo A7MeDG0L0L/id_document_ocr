@@ -111,9 +111,11 @@ List<TextBox> dbPostprocess(
 }
 
 /// Groups [boxes] into text lines, top to bottom. Two boxes share a line when
-/// their vertical overlap is at least half the shorter box's height. Each line
+/// their vertical overlap is at least half the shorter box's height and, with
+/// [maxGap], the horizontal gap between them is at most [maxGap] times the
+/// taller one's height (so text in separate columns stays separate). Each line
 /// is the union of its boxes.
-List<PixelRect> groupIntoLines(List<TextBox> boxes) {
+List<PixelRect> groupIntoLines(List<TextBox> boxes, {double? maxGap}) {
   final sorted = [...boxes]..sort((a, b) => (a.rect.top + a.rect.height / 2)
       .compareTo(b.rect.top + b.rect.height / 2));
   final lines = <PixelRect>[];
@@ -124,7 +126,9 @@ List<PixelRect> groupIntoLines(List<TextBox> boxes) {
       final line = lines[i];
       final overlap =
           math.min(line.bottom, r.bottom) - math.max(line.top, r.top);
-      if (overlap >= 0.5 * math.min(line.height, r.height)) {
+      final gap = math.max(line.left, r.left) - math.min(line.right, r.right);
+      if (overlap >= 0.5 * math.min(line.height, r.height) &&
+          (maxGap == null || gap <= maxGap * math.max(line.height, r.height))) {
         final left = math.min(line.left, r.left);
         final top = math.min(line.top, r.top);
         lines[i] = PixelRect(

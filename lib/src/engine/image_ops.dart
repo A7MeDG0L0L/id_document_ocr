@@ -43,6 +43,9 @@ class PixelRect {
   /// The bottom edge, exclusive.
   int get bottom => top + height;
 
+  /// Vertical centre.
+  double get centerY => top + height / 2;
+
   /// This rectangle limited to an image of [imageWidth] by [imageHeight].
   PixelRect clampTo(int imageWidth, int imageHeight) {
     final l = left.clamp(0, imageWidth - 1);

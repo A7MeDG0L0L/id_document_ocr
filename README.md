@@ -10,7 +10,10 @@ cloud service and no telemetry; ONNX Runtime is pinned to 1.28.0, before telemet
 
 > **Status: development preview (0.1.0-dev).**
 > - Android (minSdk 24) and iOS (15.1 and later).
-> - Accuracy on real cards is being measured with the example app. Treat every value as a suggestion the user confirms.
+> - Measured on 93 labeled photos of real card fronts (87 with a legible number, 86 with legible names), each read
+>   with the card's crop grown by 5% a side, as a camera guide frame gives it: the national ID number is right on
+>   95% and **never wrong** (it is left unread instead); all three names are right on 77%, the first name on 80%.
+>   Treat every value as a suggestion the user confirms.
 
 ## What it does
 - Reads the front (name and national number) and the back (national number again).
@@ -88,7 +91,7 @@ The package bundles about 13 MB of models:
 | Model | Source | Size |
 |---|---|---|
 | PP-OCRv5 mobile text detector | PaddleOCR, Apache-2.0 | 4.8 MB |
-| PP-OCRv5 Arabic recognizer, fine-tuned on synthetic printed Arabic lines, including Arabic-Indic digits | [EGY-OCR](https://github.com/engkerolesfarouk-eng/EGY-OCR), Apache-2.0 | 8.0 MB |
+| PP-OCRv5 Arabic mobile recognizer | PaddleOCR, Apache-2.0 | 8.0 MB |
 
 Sources and checksums are in [MODELS.md](MODELS.md). Pass your own models with `OcrModels(...)`, using an asset,
 a file or bytes.
@@ -104,7 +107,6 @@ It compares the bundled recognizer with the stock PaddleOCR one, using a tight c
 **only totals**: photos and read values are discarded after each card.
 
 ## Roadmap
-- Accuracy report on real cards.
 - Passport reader (ICAO 9303 machine-readable zone).
 - Card detection, so `cardRegion` becomes optional.
 

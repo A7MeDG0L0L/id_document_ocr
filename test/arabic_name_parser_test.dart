@@ -3,11 +3,17 @@ import 'package:id_document_ocr/id_document_ocr.dart';
 
 void main() {
   group('splitNameUnits', () {
-    test('binds compound names', () {
+    test('binds compound names, spelled as the card prints them', () {
+      // «عبد» is printed joined to its name; a space read inside is dropped.
       expect(
-          splitNameUnits('محمد عبد الله السيد'), ['محمد', 'عبد الله', 'السيد']);
-      expect(splitNameUnits('نور الدين أبو بكر'), ['نور الدين', 'أبو بكر']);
+          splitNameUnits('محمد عبد الله السيد'), ['محمد', 'عبدالله', 'السيد']);
       expect(splitNameUnits('عبدالرحمن علي'), ['عبدالرحمن', 'علي']);
+      // «أبو» keeps its space.
+      expect(splitNameUnits('أبو بكر علي'), ['أبو بكر', 'علي']);
+      // «الدين»/«الله» join a letter that doesn't connect forward...
+      expect(splitNameUnits('نور الدين علي'), ['نورالدين', 'علي']);
+      // ...and keep the space after one that does.
+      expect(splitNameUnits('سيف الدين علي'), ['سيف الدين', 'علي']);
     });
 
     test('a trailing «عبد» stays on its own', () {
@@ -20,12 +26,12 @@ void main() {
       final name = parseEgyptianName(['يوسف', 'محمود عبد الحميد السيد']);
       expect(name.first, 'يوسف');
       expect(name.second, 'محمود');
-      expect(name.third, 'عبد الحميد');
+      expect(name.third, 'عبدالحميد');
     });
 
     test('a compound own name stays whole', () {
       final name = parseEgyptianName(['عبد الرحمن', 'خالد منصور']);
-      expect(name.first, 'عبد الرحمن');
+      expect(name.first, 'عبدالرحمن');
       expect(name.second, 'خالد');
       expect(name.third, 'منصور');
     });
@@ -38,9 +44,16 @@ void main() {
       expect(name.third, 'فهمي');
     });
 
-    test('one line gives up to three units', () {
-      final name = parseEgyptianName(['هالة سمير بكر عبده']);
-      expect([name.first, name.second, name.third], ['هالة', 'سمير', 'بكر']);
+    test('a lone line of several names is the second line', () {
+      // The first line (one name) was missed: never shift the father's name
+      // into the first name.
+      final name = parseEgyptianName(['سمير بكر عبده']);
+      expect([name.first, name.second, name.third], [null, 'سمير', 'بكر']);
+    });
+
+    test('a lone line of one name is the first line', () {
+      final name = parseEgyptianName(['هالة']);
+      expect([name.first, name.second, name.third], ['هالة', null, null]);
     });
 
     test('nothing usable gives nulls', () {

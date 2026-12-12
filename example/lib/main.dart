@@ -8,11 +8,11 @@ import 'run_page.dart';
 
 /// The recognizers the lab compares, by display name.
 final Map<String, OcrModels> labModels = {
-  'EGY-OCR (bundled)': OcrModels.bundled,
-  'PaddleOCR stock': OcrModels(
+  'PaddleOCR (bundled)': OcrModels.bundled,
+  'EGY-OCR fine-tune': OcrModels(
     detector: OcrModels.bundled.detector,
     recognizer: const OrtModelSource.asset(
-      'assets/models/rec_arabic_ppocrv5_official_v1.onnx',
+      'assets/models/rec_arabic_egyocr_v1.onnx',
     ),
     dictionaryAsset: OcrModels.bundled.dictionaryAsset,
   ),

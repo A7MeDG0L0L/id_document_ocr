@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 
 import '../../engine/arabic_text.dart';
+import '../../engine/db_postprocess.dart';
 import '../../engine/image_ops.dart';
 import '../../engine/paddle_ocr_engine.dart';
 import '../field_result.dart';
@@ -30,8 +31,8 @@ class EgyptianIdLayout {
 
   /// The default layout of the current card design.
   static const EgyptianIdLayout standard = EgyptianIdLayout(
-    nameBlock: ui.Rect.fromLTWH(0.38, 0.23, 0.60, 0.25),
-    frontNationalId: ui.Rect.fromLTWH(0.40, 0.71, 0.59, 0.20),
+    nameBlock: ui.Rect.fromLTWH(0.38, 0.23, 0.62, 0.25),
+    frontNationalId: ui.Rect.fromLTRB(0.40, 0.68, 1.0, 0.97),
     backNationalId: ui.Rect.fromLTWH(0.44, 0.02, 0.46, 0.17),
     title: ui.Rect.fromLTWH(0.44, 0.02, 0.40, 0.20),
   );
@@ -93,16 +94,40 @@ class EgyptianIdFront {
 
   /// Time spent reading this side.
   final Duration elapsed;
+
+  /// This result with [value] as its number, read in [elapsed] in all.
+  EgyptianIdFront withNationalId(
+    FieldResult<EgyptianNationalId> value, {
+    Duration? elapsed,
+  }) =>
+      EgyptianIdFront(
+        nationalId: value,
+        firstName: firstName,
+        secondName: secondName,
+        thirdName: thirdName,
+        nameLines: nameLines,
+        titleFound: titleFound,
+        elapsed: elapsed ?? this.elapsed,
+      );
 }
 
 /// What was read from the back of the card.
 @immutable
 class EgyptianIdBack {
   /// Creates a back result.
-  const EgyptianIdBack({required this.nationalId, required this.elapsed});
+  const EgyptianIdBack({
+    required this.nationalId,
+    required this.elapsed,
+    this.titleFound = false,
+  });
 
   /// The national ID number. Read only when it passed validation.
   final FieldResult<EgyptianNationalId> nationalId;
+
+  /// Whether the front's printed title was found on this photo: the front
+  /// was shown instead of the back. Found only when the reader finds fields
+  /// by content.
+  final bool titleFound;
 
   /// Time spent reading this side.
   final Duration elapsed;
@@ -192,22 +217,28 @@ class EgyptianIdResult {
 /// of the decoded image's width and height. Pass it from your capture UI;
 /// this version does not find the card by itself.
 class EgyptianIdReader {
-  EgyptianIdReader._(this._engine, this.layout);
+  EgyptianIdReader._(this._engine, this.layout, this.findFieldsByContent);
 
   final PaddleOcrEngine _engine;
 
   /// The field layout in use.
   final EgyptianIdLayout layout;
 
+  /// Whether fields are found by what they contain (the 14-digit row, the
+  /// title, the lines between them) on the whole card, so a card that sits
+  /// off-centre in the crop still reads. [layout]'s boxes are the fallback.
+  final bool findFieldsByContent;
+
   /// Loads the models. Reuse one reader for many cards; loading takes a moment.
   static Future<EgyptianIdReader> create({
     OcrModels models = OcrModels.bundled,
     EgyptianIdLayout layout = EgyptianIdLayout.standard,
     int? threads,
+    bool findFieldsByContent = true,
   }) async {
     final engine =
         await PaddleOcrEngine.create(models: models, threads: threads);
-    return EgyptianIdReader._(engine, layout);
+    return EgyptianIdReader._(engine, layout, findFieldsByContent);
   }
 
   /// Reads the front from an encoded image (JPEG, PNG, ...). The result's
@@ -242,24 +273,60 @@ class EgyptianIdReader {
 
   Future<EgyptianIdFront> _readFront(RgbaImage card, Stopwatch watch) async {
     card = await _toCardSize(card);
+    final found = findFieldsByContent ? await _locateFront(card) : null;
+    return _readFrontByBoxes(card, watch, found?.frame, found?.number);
+  }
 
-    final titleLines = await _engine.readLines(_region(card, layout.title));
+  /// Reads the front from [layout]'s boxes, placed on the card where [frame]
+  /// says the card is (or where [layout] expects it).
+  Future<EgyptianIdFront> _readFrontByBoxes(
+    RgbaImage card,
+    Stopwatch watch,
+    _CardFrame? frame,
+    _Segment? numberRow,
+  ) async {
+    final titleLines = await _engine.readLines(_box(card, layout.title, frame));
     final titleFound = titleLines.any((l) => _titleWords.any(l.text.contains));
 
-    final nameLines = await _engine.readLines(_region(card, layout.nameBlock));
+    final nameRegion = _box(card, layout.nameBlock, frame);
+    final nameLines = await _engine.readLines(nameRegion);
     final usable = [
       for (final l in nameLines)
         if (!isHeaderLine(l.text) &&
             cleanArabicName(l.text).replaceAll(' ', '').length >= 2)
           l,
     ];
+    // Only the second line found (several name units): the detector often
+    // misses a short first name. Read the band one line above it directly.
+    if (usable.length == 1 && splitNameUnits(usable.first.text).length >= 2) {
+      final first = await _readLineAbove(nameRegion, usable.first);
+      if (first != null) usable.insert(0, first);
+    }
     final parsed = parseEgyptianName([for (final l in usable) l.text]);
     final firstConfidence = usable.isEmpty ? 0.0 : usable.first.confidence;
     final restConfidence =
         usable.length > 1 ? usable[1].confidence : firstConfidence;
 
-    final nationalId =
-        await _readNationalId(_region(card, layout.frontNationalId));
+    // The number: the row the anchors found, else the layout's generous box
+    // where a card that fills the crop has it, else that box moved with the
+    // card. Each source must agree with itself (see minNationalIdVotes).
+    var nationalId = const FieldResult<EgyptianNationalId>.unread();
+    if (numberRow != null) {
+      nationalId = await _voteNationalId(
+        crop(card, numberRow.rect),
+        [(numberRow.tokens, numberRow.confidence)],
+      );
+    }
+    if (!nationalId.isRead) {
+      final byBox =
+          await _readNationalId(_box(card, layout.frontNationalId, null));
+      if (byBox.isRead || nationalId.raw == null) nationalId = byBox;
+    }
+    if (!nationalId.isRead && frame != null) {
+      final moved =
+          await _readNationalId(_box(card, layout.frontNationalId, frame));
+      if (moved.isRead) nationalId = moved;
+    }
 
     return EgyptianIdFront(
       nationalId: nationalId,
@@ -274,15 +341,172 @@ class EgyptianIdReader {
 
   Future<EgyptianIdBack> _readBack(RgbaImage card, Stopwatch watch) async {
     card = await _toCardSize(card);
+    var titleFound = false;
+    if (findFieldsByContent) {
+      final segments = await _readSegments(card);
+      titleFound = segments.any((s) =>
+          s.rect.centerY < 0.45 * card.height &&
+          _titleWords.any(s.text.contains));
+      final row = _numberRow(segments, card.height, upperHalf: true);
+      if (row != null) {
+        final nationalId = await _voteNationalId(
+          crop(card, row.rect),
+          [(row.tokens, row.confidence)],
+          splitOnSlash: true,
+        );
+        if (nationalId.isRead) {
+          return EgyptianIdBack(
+            nationalId: nationalId,
+            elapsed: watch.elapsed,
+            titleFound: titleFound,
+          );
+        }
+      }
+    }
     final nationalId = await _readNationalId(
       _region(card, layout.backNationalId),
       splitOnSlash: true,
     );
-    return EgyptianIdBack(nationalId: nationalId, elapsed: watch.elapsed);
+    return EgyptianIdBack(
+      nationalId: nationalId,
+      elapsed: watch.elapsed,
+      titleFound: titleFound,
+    );
   }
+
+  /// Every text row on the card, recognized, top to bottom. Boxes far apart
+  /// on one row (the birth date beside the number) stay separate rows.
+  Future<List<_Segment>> _readSegments(RgbaImage card) async {
+    final boxes = await _engine.detect(card);
+    final rows = groupIntoLines(boxes, maxGap: 2.0);
+    final segments = <_Segment>[];
+    for (final rect in rows) {
+      // Specks and single marks are not text rows.
+      if (rect.height < card.height * 0.02 || rect.width < rect.height) {
+        continue;
+      }
+      final padded = padRect(rect, 0.15, card.width, card.height);
+      final ctc = await _engine.recognize(crop(card, padded));
+      segments.add(_Segment(
+        padded,
+        foldPresentationForms(visualToLogical(ctc.tokens).join()),
+        ctc.tokens,
+        ctc.confidence,
+        ctc.tokens.where((t) => digitValue(t) != null).length,
+      ));
+    }
+    return segments;
+  }
+
+  /// The row holding the 14-digit number: the most digits (at least 10), in
+  /// the lower half of the front or the upper half of the back.
+  static _Segment? _numberRow(
+    List<_Segment> segments,
+    int height, {
+    required bool upperHalf,
+  }) {
+    _Segment? best;
+    for (final s in segments) {
+      final y = s.rect.centerY;
+      final inHalf = upperHalf ? y < 0.55 * height : y > 0.45 * height;
+      if (!inHalf || s.digits < 10) continue;
+      if (best == null || s.digits > best.digits) best = s;
+    }
+    return best;
+  }
+
+  /// Where the card sits in [card] (the crop), from two printed anchors:
+  /// the title's second line and the 14-digit row. Null when neither is found
+  /// (the boxes then go where [layout] expects them).
+  Future<({_CardFrame? frame, _Segment? number})> _locateFront(
+    RgbaImage card,
+  ) async {
+    final w = card.width;
+    final h = card.height;
+    final rows = groupIntoLines(await _engine.detect(card), maxGap: 2.0);
+    _Segment? number;
+    PixelRect? numberRect; // unpadded, as the anchor constants were measured
+    PixelRect? title;
+    for (final rect in rows) {
+      if (rect.height < h * 0.02 || rect.width < rect.height) continue;
+      final y = rect.centerY / h;
+      final lower = y > 0.45 && rect.width > 0.25 * w;
+      final upper = y < 0.40;
+      if (!lower && !upper) continue;
+      final padded = padRect(rect, 0.15, w, h);
+      final ctc = await _engine.recognize(crop(card, padded));
+      if (lower) {
+        final digits = ctc.tokens.where((t) => digitValue(t) != null).length;
+        if (digits >= 10 && digits > (number?.digits ?? 0)) {
+          number = _Segment(padded, '', ctc.tokens, ctc.confidence, digits);
+          numberRect = rect;
+        }
+      } else {
+        final text = foldPresentationForms(visualToLogical(ctc.tokens).join());
+        // The title's second line, in plain type (the first is calligraphy
+        // that rarely reads).
+        if (_subtitleWords.any(text.contains)) {
+          if (title == null || rect.top < title.top) title = rect;
+        }
+      }
+    }
+    debugLog?.call('anchors w=$w h=$h '
+        'title=${title == null ? '-' : '${title.left},${title.top},${title.right},${title.bottom}'} '
+        'number=${numberRect == null ? '-' : '${numberRect.left},${numberRect.top},${numberRect.right},${numberRect.bottom}'}');
+    return (
+      frame: _CardFrame.fromAnchors(w, h, title: title, number: numberRect),
+      number: number,
+    );
+  }
+
+  /// Recognizes the band one line height above [second] in [region]: the
+  /// first name's line, when the detector missed it.
+  Future<RecognizedLine?> _readLineAbove(
+    RgbaImage region,
+    RecognizedLine second,
+  ) async {
+    final r = second.rect;
+    final top = r.top - (2.0 * r.height).round();
+    if (top < 0) return null;
+    final left = math.max(0, r.right - 8 * r.height);
+    final band = PixelRect(left, top, r.right - left, (1.9 * r.height).round())
+        .clampTo(region.width, region.height);
+    if (band.width <= 0 || band.height <= 0) return null;
+    final ctc = await _engine.recognize(crop(region, band));
+    final text = foldPresentationForms(visualToLogical(ctc.tokens).join());
+    final letters = cleanArabicName(text).replaceAll(' ', '');
+    if (letters.length < 2 || isHeaderLine(text)) return null;
+    return RecognizedLine(band, text, ctc.tokens, ctc.confidence);
+  }
+
+  /// [r] (fractions of a card) as pixels of [card], moved and scaled by
+  /// [frame].
+  static RgbaImage _box(RgbaImage card, ui.Rect r, _CardFrame? frame) {
+    final f = frame ?? _CardFrame.identity;
+    final w = card.width * f.scale;
+    final h = card.height * f.scale;
+    return crop(
+      card,
+      PixelRect(
+        (f.left + r.left * w).round(),
+        (f.top + r.top * h).round(),
+        (r.width * w).round(),
+        (r.height * h).round(),
+      ).clampTo(card.width, card.height),
+    );
+  }
+
+  /// Reads of the number that must agree on it (of four or more).
+  static const int minNationalIdVotes = 2;
+
+  /// Logs the anchors found, for tuning. Development only.
+  @visibleForTesting
+  static void Function(String message)? debugLog;
 
   /// Releases the models.
   Future<void> dispose() => _engine.dispose();
+
+  static const List<String> _subtitleWords = ['بطاقة', 'تحقيق', 'الشخصية'];
 
   static const List<String> _titleWords = [
     'بطاقة',
@@ -333,6 +557,21 @@ class EgyptianIdReader {
       }
     }
     final lineImage = best == null ? region : crop(region, best.rect);
+    return _voteNationalId(
+      lineImage,
+      [if (best != null) (best.visualTokens, best.confidence)],
+      splitOnSlash: splitOnSlash,
+    );
+  }
+
+  /// Reads the number row [lineImage] several ways (as found, stretched
+  /// sideways, with CLAHE, and both) and keeps the valid 14-digit number most
+  /// reads agree on. [firstReads] are reads already made of it.
+  Future<FieldResult<EgyptianNationalId>> _voteNationalId(
+    RgbaImage lineImage,
+    List<(List<String>, double)> firstReads, {
+    bool splitOnSlash = false,
+  }) async {
     final variants = await Isolate.run(() {
       final contrast = clahe(lineImage);
       return [
@@ -342,9 +581,7 @@ class EgyptianIdReader {
       ];
     });
 
-    final reads = <(List<String>, double)>[
-      if (best != null) (best.visualTokens, best.confidence),
-    ];
+    final reads = <(List<String>, double)>[...firstReads];
     for (final variant in variants) {
       final ctc = await _engine.recognize(variant);
       reads.add((ctc.tokens, ctc.confidence));
@@ -365,6 +602,9 @@ class EgyptianIdReader {
         }
       }
     }
+    // A number only one read produced is not trusted: every wrong number
+    // that passed the check digit in testing came from a single read.
+    votes.removeWhere((_, count) => count < minNationalIdVotes);
     if (votes.isEmpty) {
       return FieldResult<EgyptianNationalId>.unread(raw: raw);
     }
@@ -437,4 +677,64 @@ Future<RgbaImage> decodeCard(
     (cardRegion.height * full.height).round(),
   );
   return Isolate.run(() => resizeBilinear(crop(full, rect), cardWidth, height));
+}
+
+/// One recognized text row of the card.
+class _Segment {
+  const _Segment(
+      this.rect, this.text, this.tokens, this.confidence, this.digits);
+
+  final PixelRect rect;
+  final String text;
+  final List<String> tokens;
+  final double confidence;
+  final int digits;
+}
+
+/// Where the card sits in a crop: its top-left corner in pixels and its size
+/// as a share of the crop's.
+class _CardFrame {
+  const _CardFrame(this.left, this.top, this.scale);
+
+  static const identity = _CardFrame(0, 0, 1);
+
+  // Where the anchors print on a card that fills the crop (fractions of the
+  // card): medians over 84 labeled real cards (the 10th-90th percentile
+  // spread is about 0.03 for each).
+  static const _titleTop = 0.128;
+  static const _numberTop = 0.763;
+  static const _numberRight = 0.970;
+
+  final double left;
+  final double top;
+  final double scale;
+
+  /// The frame from the anchors found, or null when it would be implausible.
+  static _CardFrame? fromAnchors(
+    int width,
+    int height, {
+    PixelRect? title,
+    PixelRect? number,
+  }) {
+    if (number == null && title == null) return null;
+    var scale = 1.0;
+    if (number != null && title != null) {
+      scale = (number.top - title.top) / ((_numberTop - _titleTop) * height);
+    }
+    final top = number != null
+        ? number.top - _numberTop * height * scale
+        : title!.top - _titleTop * height * scale;
+    final left =
+        number != null ? number.right - _numberRight * width * scale : 0.0;
+    final plausible = scale > 0.6 &&
+        scale < 1.4 &&
+        left.abs() < 0.3 * width &&
+        top.abs() < 0.3 * height;
+    if (!plausible) return null;
+    // Within the anchors' own spread of an aligned card: leave the boxes be.
+    final aligned = (scale - 1).abs() < 0.06 &&
+        left.abs() < 0.03 * width &&
+        top.abs() < 0.03 * height;
+    return aligned ? null : _CardFrame(left, top, scale);
+  }
 }

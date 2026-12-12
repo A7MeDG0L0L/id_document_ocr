@@ -1,3 +1,30 @@
+## 0.1.0-dev.3
+
+* Bundled recognizer: PaddleOCR's own PP-OCRv5 Arabic mobile model, replacing
+  EGY-OCR's fine-tune of it. On 93 labeled real card fronts it was better on
+  every field and about twice as fast.
+* Finds the card in the crop from two printed anchors (the title's second line
+  and the 14-digit row) and moves the field boxes with it, so a card held
+  off-centre or small in the guide frame still reads
+  (`EgyptianIdReader.create(findFieldsByContent: true)`, the default).
+* National ID number:
+  * read from the row the anchors found, then the layout box, then the box
+    moved with the card;
+  * accepted only when at least two reads agree (`minNationalIdVotes`). On the
+    labeled set no wrong number was ever returned.
+* Names:
+  * «عبد» compounds are spelled joined, as the card prints them
+    («عبدالحميد»), and «الله»/«الدين» join after a non-connecting letter;
+  * a lone line of several names is taken as the second line (first name
+    unread) instead of shifting the father's name into the first name;
+  * a first-name line the detector missed is read from the band above line 2.
+* `EgyptianIdBack.titleFound`: the front was photographed instead of the back.
+* The name and number boxes reach the card's right edge.
+
+Measured with the eval harness (`example/integration_test/eval_assets_test.dart`)
+at a 5% crop margin: number 95.4% right and 0 wrong; all three names 76.7%; first
+name 80.2%.
+
 ## 0.1.0-dev.2
 
 * iOS support (iOS 15.1 and later), on ONNX Runtime 1.28.0 like Android.

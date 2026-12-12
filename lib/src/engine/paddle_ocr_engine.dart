@@ -24,10 +24,11 @@ class OcrModels {
   });
 
   /// The models bundled with this package: the PaddleOCR PP-OCRv5 mobile
-  /// detector and EGY-OCR's fine-tuned PP-OCRv5 Arabic recognizer.
+  /// detector and PaddleOCR's PP-OCRv5 Arabic mobile recognizer.
   static const OcrModels bundled = OcrModels(
     detector: OrtModelSource.asset('$_bundled/det_ppocrv5_mobile_v1.onnx'),
-    recognizer: OrtModelSource.asset('$_bundled/rec_arabic_egyocr_v1.onnx'),
+    recognizer:
+        OrtModelSource.asset('$_bundled/rec_arabic_ppocrv5_mobile_v1.onnx'),
     dictionaryAsset: '$_bundled/ppocrv5_arabic_dict_v1.txt',
   );
 
