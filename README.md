@@ -9,7 +9,7 @@ The reader runs [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models on
 cloud service and no telemetry; ONNX Runtime is pinned to 1.28.0, before telemetry was added.
 
 > **Status: development preview (0.1.0-dev).**
-> - Android only (minSdk 24). iOS is planned.
+> - Android (minSdk 24) and iOS (15.1 and later).
 > - Accuracy on real cards is being measured with the example app. Treat every value as a suggestion the user confirms.
 
 ## What it does
@@ -68,6 +68,19 @@ Show unread fields as empty, and ask the user to type them.
 - Reading time on real phones is still being measured. On an Android emulator on a laptop, a synthetic card took
   about 1 s for the front and 0.3 s for the back.
 
+## Platform setup
+**Android:** minSdk 24. Release builds keep ONNX Runtime's classes through the package's own ProGuard rules; nothing to add.
+
+**iOS:** 15.1 or later. Raise your app's minimum if it is lower:
+- Swift Package Manager (Flutter's default): set **Minimum Deployments** of the Runner target to 15.1.
+- CocoaPods: also set `platform :ios, '15.1'` in `ios/Podfile`.
+
+The first iOS build downloads ONNX Runtime's iOS framework (33 MB) from this repository's
+[`ort-ios-1.28.0` release](https://github.com/A7MeDG0L0L/id_document_ocr/releases/tag/ort-ios-1.28.0) and checks its
+SHA-256. Swift Package Manager caches it like any binary package. CocoaPods caches it in
+`~/Library/Caches/id_document_ocr`; for an offline or mirrored build, set `ID_DOCUMENT_OCR_ORT_ZIP` to a local copy
+(or another URL) of the same file before `pod install`.
+
 ## Models
 
 The package bundles about 13 MB of models:
@@ -92,7 +105,6 @@ It compares the bundled recognizer with the stock PaddleOCR one, using a tight c
 
 ## Roadmap
 - Accuracy report on real cards.
-- iOS support.
 - Passport reader (ICAO 9303 machine-readable zone).
 - Card detection, so `cardRegion` becomes optional.
 

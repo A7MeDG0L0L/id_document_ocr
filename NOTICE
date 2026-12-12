@@ -16,6 +16,12 @@ It bundles and adapts the following third-party work:
    The recognizer is a fine-tuned version of the PaddleOCR PP-OCRv5 Arabic
    recognizer (Copyright PaddlePaddle Authors, Apache License, Version 2.0).
 
-3. ONNX Runtime (com.microsoft.onnxruntime:onnxruntime-android), resolved from
-   Maven Central at build time and not redistributed in this package.
-   Copyright Microsoft Corporation. Licensed under the MIT License.
+3. ONNX Runtime 1.28.0. Copyright Microsoft Corporation. Licensed under the
+   MIT License (ios/third_party/onnxruntime/LICENSE; its third-party notices are
+   in ios/third_party/onnxruntime/ThirdPartyNotices.txt).
+   - Android: com.microsoft.onnxruntime:onnxruntime-android, resolved from
+     Maven Central at build time and not redistributed in this package.
+   - iOS: the static xcframework from the Microsoft.ML.OnnxRuntime NuGet
+     package (device and simulator slices only), redistributed unmodified as a
+     release asset of this repository and downloaded at build time
+     (Swift Package Manager or `pod install`), checked by SHA-256.

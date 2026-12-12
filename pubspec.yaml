@@ -3,7 +3,7 @@ description: >-
   On-device OCR for identity documents, starting with the Egyptian national ID
   card (Arabic name and 14-digit national number). Runs PaddleOCR models on
   ONNX Runtime. Nothing leaves the device.
-version: 0.1.0-dev.1
+version: 0.1.0-dev.2
 repository: https://github.com/A7MeDG0L0L/id_document_ocr
 issue_tracker: https://github.com/A7MeDG0L0L/id_document_ocr/issues
 topics:
@@ -31,6 +31,8 @@ flutter:
     platforms:
       android:
         package: io.github.a7medg0l0l.id_document_ocr
+        pluginClass: IdDocumentOcrPlugin
+      ios:
         pluginClass: IdDocumentOcrPlugin
 
   assets:

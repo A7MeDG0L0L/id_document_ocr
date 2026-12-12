@@ -18,3 +18,8 @@ build/
 example/build/
 example/android/app/build/
 example/assets/eval/
+
+# Downloaded at pod install (ONNX Runtime iOS); never published.
+ios/Frameworks/
+ios/**/.build/
+ios/**/.swiftpm/

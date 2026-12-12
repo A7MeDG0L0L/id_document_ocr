@@ -43,3 +43,29 @@ jobs:
         with:
           name: ocr-lab-apk
           path: example/build/app/outputs/flutter-apk/*.apk
+
+  # Builds the example for the iOS simulator both ways an app can consume the
+  # plugin: Swift Package Manager (Flutter's default) and CocoaPods. Both fetch
+  # ONNX Runtime's iOS framework from the ort-ios-1.28.0 release and check it.
+  example-ios:
+    runs-on: macos-latest
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        dependency-manager: [swiftpm, cocoapods]
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          # Pinned to the toolchain the package is developed and tested on.
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - if: matrix.dependency-manager == 'cocoapods'
+        run: flutter config --no-enable-swift-package-manager
+      - run: flutter build ios --simulator --debug --no-codesign
+        working-directory: example
