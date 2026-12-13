@@ -65,13 +65,15 @@ jobs:
           flutter-version: 3.47.7
           channel: stable
           cache: true
-      # Per project, as an app would: the example's Xcode project already
-      # carries the Swift Package Manager integration, which the global
-      # switch alone leaves in place.
+      # Swift Package Manager off for this project, as an app would. A plugin's
+      # example project also gets a direct reference to the plugin's package
+      # folder (Flutter adds it for editing the plugin in Xcode); Xcode
+      # resolves that package even with SwiftPM off, so drop it here. Apps
+      # that use the plugin have no such reference.
       - if: matrix.dependency-manager == 'cocoapods'
         working-directory: example
         run: |
           perl -0pi -e 's/^flutter:\n/flutter:\n  config:\n    enable-swift-package-manager: false\n/m' pubspec.yaml
-          grep -A2 '^flutter:' pubspec.yaml
+          sed -i '' '/\/\* id_document_ocr \*\//d' ios/Runner.xcodeproj/project.pbxproj
       - run: flutter build ios --simulator --debug --no-codesign
         working-directory: example
