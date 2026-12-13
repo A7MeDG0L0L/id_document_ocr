@@ -17,39 +17,53 @@ ort_zip_sha256 = '7764f95456dfe09cc33e087997a2795fbe8b6e1508ea5f98c5cf56954d3c37
 fetch_onnxruntime = lambda do |frameworks_dir|
   framework = File.join(frameworks_dir, 'onnxruntime.xcframework')
   stamp = File.join(frameworks_dir, ".onnxruntime-#{ort_zip_sha256}")
-  next if File.exist?(stamp) && File.directory?(framework)
+  ready = lambda { File.exist?(stamp) && File.directory?(framework) }
+  next if ready.call
 
   source = ENV['ID_DOCUMENT_OCR_ORT_ZIP'] || ort_zip_url
   cache_dir = File.join(Dir.home, 'Library', 'Caches', 'id_document_ocr')
   cached = File.join(cache_dir, "onnxruntime-#{ort_version}-ios.xcframework.zip")
   FileUtils.mkdir_p(cache_dir)
 
-  valid = lambda { |path| File.exist?(path) && Digest::SHA256.file(path).hexdigest == ort_zip_sha256 }
-  unless valid.call(cached)
-    if File.exist?(source)
-      FileUtils.cp(source, cached)
-    else
-      Pod::UI.puts "id_document_ocr: downloading ONNX Runtime #{ort_version} for iOS (33 MB)" if defined?(Pod::UI)
-      partial = "#{cached}.part"
-      ok = system('curl', '--fail', '--location', '--silent', '--show-error',
-                  '--retry', '3', '--output', partial, source)
-      raise "id_document_ocr: could not download #{source}" unless ok
-      FileUtils.mv(partial, cached)
-    end
-    unless valid.call(cached)
-      FileUtils.rm_f(cached)
-      raise "id_document_ocr: #{source} does not match the expected SHA-256 #{ort_zip_sha256}"
-    end
-  end
+  # One install at a time (two apps, or a parallel CI job, sharing the cache
+  # and the pub cache's copy of this package).
+  File.open(File.join(cache_dir, '.lock'), File::CREAT | File::RDWR) do |lock|
+    lock.flock(File::LOCK_EX)
+    next if ready.call
 
-  FileUtils.rm_rf(framework)
-  Dir.glob(File.join(frameworks_dir, '.onnxruntime-*')).each { |f| FileUtils.rm_f(f) }
-  FileUtils.mkdir_p(frameworks_dir)
-  Dir.mktmpdir do |tmp|
-    raise 'id_document_ocr: could not unzip ONNX Runtime' unless system('ditto', '-x', '-k', cached, tmp)
-    FileUtils.mv(File.join(tmp, 'onnxruntime.xcframework'), framework)
+    parent = File.dirname(frameworks_dir)
+    unless File.writable?(parent)
+      raise "id_document_ocr: cannot write ONNX Runtime into #{frameworks_dir}. " \
+            'Make the pub cache writable, or run pod install once as its owner.'
+    end
+
+    valid = lambda { |path| File.exist?(path) && Digest::SHA256.file(path).hexdigest == ort_zip_sha256 }
+    unless valid.call(cached)
+      if File.exist?(source)
+        FileUtils.cp(source, cached)
+      else
+        Pod::UI.puts "id_document_ocr: downloading ONNX Runtime #{ort_version} for iOS (33 MB)" if defined?(Pod::UI)
+        partial = "#{cached}.#{Process.pid}.part"
+        ok = system('curl', '--fail', '--location', '--silent', '--show-error',
+                    '--retry', '3', '--output', partial, source)
+        raise "id_document_ocr: could not download #{source}" unless ok
+        FileUtils.mv(partial, cached)
+      end
+      unless valid.call(cached)
+        FileUtils.rm_f(cached)
+        raise "id_document_ocr: #{source} does not match the expected SHA-256 #{ort_zip_sha256}"
+      end
+    end
+
+    FileUtils.rm_rf(framework)
+    Dir.glob(File.join(frameworks_dir, '.onnxruntime-*')).each { |f| FileUtils.rm_f(f) }
+    FileUtils.mkdir_p(frameworks_dir)
+    Dir.mktmpdir do |tmp|
+      raise 'id_document_ocr: could not unzip ONNX Runtime' unless system('ditto', '-x', '-k', cached, tmp)
+      FileUtils.mv(File.join(tmp, 'onnxruntime.xcframework'), framework)
+    end
+    FileUtils.touch(stamp)
   end
-  FileUtils.touch(stamp)
 end
 
 fetch_onnxruntime.call(File.join(__dir__, 'Frameworks'))

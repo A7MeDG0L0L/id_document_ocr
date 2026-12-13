@@ -58,4 +58,24 @@ void main() {
     expect(lines.first.right, 90);
     expect(lines.last.top, 40);
   });
+
+  test('groupIntoLines with maxGap keeps far columns apart', () {
+    final lines = groupIntoLines([
+      TextBox(PixelRect(0, 10, 100, 40), 0.9),
+      TextBox(PixelRect(400, 10, 100, 40), 0.9),
+    ], maxGap: 2.0);
+    expect(lines, hasLength(2));
+  });
+
+  test('groupIntoLines joins a row whatever order its boxes come in', () {
+    // A, C, B: C is too far from A alone, but B bridges them.
+    final lines = groupIntoLines([
+      TextBox(PixelRect(0, 10, 100, 40), 0.9),
+      TextBox(PixelRect(210, 11, 90, 40), 0.9),
+      TextBox(PixelRect(110, 12, 90, 40), 0.9),
+    ], maxGap: 2.0);
+    expect(lines, hasLength(1));
+    expect(lines.single.left, 0);
+    expect(lines.single.right, 300);
+  });
 }

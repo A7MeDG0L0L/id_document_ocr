@@ -15,7 +15,9 @@ topics:
 
 environment:
   sdk: ^3.6.0
-  flutter: '>=3.27.0'
+  # 3.41: the FlutterFramework package that ios/id_document_ocr/Package.swift
+  # depends on.
+  flutter: '>=3.41.0'
 
 dependencies:
   flutter:

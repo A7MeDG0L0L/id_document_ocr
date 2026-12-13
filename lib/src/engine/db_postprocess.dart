@@ -116,32 +116,39 @@ List<TextBox> dbPostprocess(
 /// taller one's height (so text in separate columns stays separate). Each line
 /// is the union of its boxes.
 List<PixelRect> groupIntoLines(List<TextBox> boxes, {double? maxGap}) {
-  final sorted = [...boxes]..sort((a, b) => (a.rect.top + a.rect.height / 2)
-      .compareTo(b.rect.top + b.rect.height / 2));
-  final lines = <PixelRect>[];
-  for (final box in sorted) {
-    final r = box.rect;
-    var merged = false;
-    for (var i = 0; i < lines.length; i++) {
-      final line = lines[i];
-      final overlap =
-          math.min(line.bottom, r.bottom) - math.max(line.top, r.top);
-      final gap = math.max(line.left, r.left) - math.min(line.right, r.right);
-      if (overlap >= 0.5 * math.min(line.height, r.height) &&
-          (maxGap == null || gap <= maxGap * math.max(line.height, r.height))) {
-        final left = math.min(line.left, r.left);
-        final top = math.min(line.top, r.top);
-        lines[i] = PixelRect(
-          left,
-          top,
-          math.max(line.right, r.right) - left,
-          math.max(line.bottom, r.bottom) - top,
-        );
-        merged = true;
-        break;
+  bool sameLine(PixelRect a, PixelRect b) {
+    final overlap = math.min(a.bottom, b.bottom) - math.max(a.top, b.top);
+    final gap = math.max(a.left, b.left) - math.min(a.right, b.right);
+    return overlap >= 0.5 * math.min(a.height, b.height) &&
+        (maxGap == null || gap <= maxGap * math.max(a.height, b.height));
+  }
+
+  PixelRect union(PixelRect a, PixelRect b) {
+    final left = math.min(a.left, b.left);
+    final top = math.min(a.top, b.top);
+    return PixelRect(
+      left,
+      top,
+      math.max(a.right, b.right) - left,
+      math.max(a.bottom, b.bottom) - top,
+    );
+  }
+
+  final lines = [for (final b in boxes) b.rect];
+  // Merge until nothing changes, so the result doesn't depend on the order
+  // the boxes came in (a middle box arriving last still bridges a row).
+  var merged = true;
+  while (merged) {
+    merged = false;
+    for (var i = 0; i < lines.length && !merged; i++) {
+      for (var j = i + 1; j < lines.length; j++) {
+        if (sameLine(lines[i], lines[j])) {
+          lines[i] = union(lines[i], lines.removeAt(j));
+          merged = true;
+          break;
+        }
       }
     }
-    if (!merged) lines.add(r);
   }
   lines.sort((a, b) => a.top.compareTo(b.top));
   return lines;

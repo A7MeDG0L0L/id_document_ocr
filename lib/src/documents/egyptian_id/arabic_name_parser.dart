@@ -55,6 +55,15 @@ List<String> splitNameUnits(String line) {
   final units = <String>[];
   String? pending;
   for (final word in words) {
+    // A lone letter after one that doesn't connect forward is the end of the
+    // same word, split at that gap by the recognizer («محمو د» = «محمود»).
+    if (word.length == 1 &&
+        pending == null &&
+        units.isNotEmpty &&
+        _nonConnecting.contains(units.last[units.last.length - 1])) {
+      units[units.length - 1] = '${units.last}$word';
+      continue;
+    }
     if (pending != null) {
       // The card prints «عبد» joined to the name it binds («عبدالحميد»);
       // «أبو» goes either way, so it keeps its space.

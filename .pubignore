@@ -1,7 +1,9 @@
 # Kept in the repository, left out of the published package.
 tool/
 .github/
-example/assets/models/
+# The comparison model stays in the repository only; its README keeps the
+# folder the example declares.
+example/assets/models/*.onnx
 test/fixtures/
 coverage/
 build/

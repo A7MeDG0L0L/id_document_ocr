@@ -21,6 +21,21 @@
 * `EgyptianIdBack.titleFound`: the front was photographed instead of the back.
 * The name and number boxes reach the card's right edge.
 
+* Faster front read: the title found while locating the card is reused
+  (about 40% less time on the front).
+* Fixes from a full review:
+  * text rows are grouped the same whatever order the detector returns them;
+  * a lone letter split off a word after a non-connecting letter is joined
+    back («محمو د» → «محمود»);
+  * an unread number's `raw` holds the longest digit run seen;
+  * photos are decoded straight to the layout's card size;
+  * iOS: the podspec's download is locked against parallel installs and
+    explains an unwritable pub cache; the privacy manifest declares ONNX
+    Runtime's file-timestamp API use;
+  * requires Flutter 3.41 (the FlutterFramework package Swift Package Manager
+    builds use);
+  * the published example app builds without the comparison model.
+
 Measured with the eval harness (`example/integration_test/eval_assets_test.dart`)
 at a 5% crop margin: number 95.4% right and 0 wrong; all three names 76.7%; first
 name 80.2%.

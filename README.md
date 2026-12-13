@@ -82,7 +82,8 @@ The first iOS build downloads ONNX Runtime's iOS framework (33 MB) from this rep
 [`ort-ios-1.28.0` release](https://github.com/A7MeDG0L0L/id_document_ocr/releases/tag/ort-ios-1.28.0) and checks its
 SHA-256. Swift Package Manager caches it like any binary package. CocoaPods caches it in
 `~/Library/Caches/id_document_ocr`; for an offline or mirrored build, set `ID_DOCUMENT_OCR_ORT_ZIP` to a local copy
-(or another URL) of the same file before `pod install`.
+(or another URL) of the same file before `pod install`. The framework is unpacked into the package's folder in the
+pub cache; after cleaning the pub cache, run `pod install` again (or `flutter clean`).
 
 ## Models
 

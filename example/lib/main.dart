@@ -67,7 +67,14 @@ class _HomePageState extends State<HomePage> {
     try {
       final readers = <String, EgyptianIdReader>{};
       for (final entry in labModels.entries) {
-        readers[entry.key] = await EgyptianIdReader.create(models: entry.value);
+        try {
+          readers[entry.key] =
+              await EgyptianIdReader.create(models: entry.value);
+        } catch (e) {
+          // The comparison model isn't published to pub.dev; the bundled one
+          // is enough.
+          if (entry.value == OcrModels.bundled) rethrow;
+        }
       }
       if (mounted) setState(() => _readers = readers);
     } catch (e) {

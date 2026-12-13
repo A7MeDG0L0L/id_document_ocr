@@ -16,6 +16,13 @@ void main() {
       expect(splitNameUnits('سيف الدين علي'), ['سيف الدين', 'علي']);
     });
 
+    test('a lone letter after a non-connecting one ends that word', () {
+      // The recognizer split «محمود» at the gap after «و».
+      expect(splitNameUnits('محمو د علي'), ['محمود', 'علي']);
+      // After a connecting letter it stays a separate unit.
+      expect(splitNameUnits('سامح ع علي'), ['سامح', 'ع', 'علي']);
+    });
+
     test('a trailing «عبد» stays on its own', () {
       expect(splitNameUnits('أحمد عبد'), ['أحمد', 'عبد']);
     });

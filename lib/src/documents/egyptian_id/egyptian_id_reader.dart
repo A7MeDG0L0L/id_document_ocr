@@ -248,7 +248,12 @@ class EgyptianIdReader {
     ui.Rect cardRegion = const ui.Rect.fromLTWH(0, 0, 1, 1),
   }) async {
     final watch = Stopwatch()..start();
-    final card = await decodeCard(imageBytes, cardRegion: cardRegion);
+    final card = await decodeCard(
+      imageBytes,
+      cardRegion: cardRegion,
+      cardWidth: layout.cardWidth,
+      cardHeight: layout.cardHeight,
+    );
     return _readFront(card, watch);
   }
 
@@ -259,7 +264,12 @@ class EgyptianIdReader {
     ui.Rect cardRegion = const ui.Rect.fromLTWH(0, 0, 1, 1),
   }) async {
     final watch = Stopwatch()..start();
-    final card = await decodeCard(imageBytes, cardRegion: cardRegion);
+    final card = await decodeCard(
+      imageBytes,
+      cardRegion: cardRegion,
+      cardWidth: layout.cardWidth,
+      cardHeight: layout.cardHeight,
+    );
     return _readBack(card, watch);
   }
 
@@ -274,7 +284,13 @@ class EgyptianIdReader {
   Future<EgyptianIdFront> _readFront(RgbaImage card, Stopwatch watch) async {
     card = await _toCardSize(card);
     final found = findFieldsByContent ? await _locateFront(card) : null;
-    return _readFrontByBoxes(card, watch, found?.frame, found?.number);
+    return _readFrontByBoxes(
+      card,
+      watch,
+      found?.frame,
+      found?.number,
+      titleFound: found?.titleFound ?? false,
+    );
   }
 
   /// Reads the front from [layout]'s boxes, placed on the card where [frame]
@@ -283,10 +299,15 @@ class EgyptianIdReader {
     RgbaImage card,
     Stopwatch watch,
     _CardFrame? frame,
-    _Segment? numberRow,
-  ) async {
-    final titleLines = await _engine.readLines(_box(card, layout.title, frame));
-    final titleFound = titleLines.any((l) => _titleWords.any(l.text.contains));
+    _Segment? numberRow, {
+    bool titleFound = false,
+  }) async {
+    // The anchor search already read the title when it found it.
+    if (!titleFound) {
+      final titleLines =
+          await _engine.readLines(_box(card, layout.title, frame));
+      titleFound = titleLines.any((l) => _titleWords.any(l.text.contains));
+    }
 
     final nameRegion = _box(card, layout.nameBlock, frame);
     final nameLines = await _engine.readLines(nameRegion);
@@ -418,7 +439,7 @@ class EgyptianIdReader {
   /// Where the card sits in [card] (the crop), from two printed anchors:
   /// the title's second line and the 14-digit row. Null when neither is found
   /// (the boxes then go where [layout] expects them).
-  Future<({_CardFrame? frame, _Segment? number})> _locateFront(
+  Future<({_CardFrame? frame, _Segment? number, bool titleFound})> _locateFront(
     RgbaImage card,
   ) async {
     final w = card.width;
@@ -456,6 +477,7 @@ class EgyptianIdReader {
     return (
       frame: _CardFrame.fromAnchors(w, h, title: title, number: numberRect),
       number: number,
+      titleFound: title != null,
     );
   }
 
@@ -594,7 +616,14 @@ class EgyptianIdReader {
       final parts = splitOnSlash ? _splitOnSlash(tokens) : [tokens];
       for (final part in parts) {
         final candidates = nationalIdCandidates(part);
-        raw ??= candidates.isEmpty ? null : candidates.first;
+        // What the reads saw: a full candidate, else the longest digit run
+        // (a number partly read still shows as one).
+        final seen = candidates.isNotEmpty
+            ? candidates.first
+            : part.map(digitValue).whereType<int>().join();
+        if (seen.isNotEmpty && (raw == null || seen.length > raw.length)) {
+          raw = seen;
+        }
         for (final candidate in candidates.toSet()) {
           if (EgyptianNationalId.tryParse(candidate) == null) continue;
           votes[candidate] = (votes[candidate] ?? 0) + 1;
