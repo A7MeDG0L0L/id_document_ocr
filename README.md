@@ -105,8 +105,17 @@ a file or bytes.
 2. Drag the box onto the card's edges.
 3. Mark each value as right or wrong.
 
-It compares the bundled recognizer with the stock PaddleOCR one, using a tight crop and a looser crop. It keeps
-**only totals**: photos and read values are discarded after each card.
+It compares the bundled recognizer (PaddleOCR's own Arabic model) with the EGY-OCR fine-tune of it, using a tight
+crop and a looser crop. It keeps **only totals**: photos and read values are discarded after each card.
+
+## Known limits
+- **Names when the first-name line is missed.** The first name is read from above the father's line when the
+  detector misses it. If the father's line itself is then read as the first line, the first name is left unread. But
+  when the line after it is an address of two or more plain words, the second and third names can come from the
+  address. Measured fixes for this made other cards worse, so it is left as is. Treat names as suggestions to confirm.
+- **Fronts only were measured** with labels. The back is read for its number only.
+- **Blurry photos.** Small print (the first name, the number on the front) needs a sharp photo. Through the Android
+  emulator's virtual camera, the front's number does not read.
 
 ## Roadmap
 - Passport reader (ICAO 9303 machine-readable zone).
