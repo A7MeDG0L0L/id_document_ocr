@@ -7,7 +7,12 @@ import 'package:flutter/foundation.dart';
 @immutable
 class CtcResult {
   /// Creates a result.
-  const CtcResult(this.tokens, this.confidences);
+  const CtcResult(
+    this.tokens,
+    this.confidences, {
+    this.steps = const [],
+    this.stepCount = 0,
+  });
 
   /// Decoded characters. A token can be longer than one code unit (for
   /// example the space class), so callers work on tokens, not code units.
@@ -16,6 +21,12 @@ class CtcResult {
   /// The probability of each token, from 0 to 1.
   final List<double> confidences;
 
+  /// The time step each token was read at (left to right), when known.
+  final List<int> steps;
+
+  /// How many time steps the line had (they span its width evenly).
+  final int stepCount;
+
   /// Mean token probability, or 0 when nothing was decoded.
   double get confidence => confidences.isEmpty
       ? 0
@@ -23,6 +34,45 @@ class CtcResult {
 
   /// The tokens joined, still in visual order.
   String get visualText => tokens.join();
+}
+
+/// The pixel span `(left, right)`, in a line [width] pixels wide, of [ctc]'s
+/// right-most run of tokens: tokens at most [maxGap] pixels apart. Only tokens
+/// [counts] accepts (all by default) are measured, so a space or a mark read
+/// in a gap does not bridge it. Null when no such token was read, positions
+/// are unknown, or the run ends more than [maxEndGap] pixels before the
+/// right edge.
+///
+/// Right-aligned text (an Arabic line) beside an empty, patterned area reads
+/// as the text plus a few stray letters; the run trims them off.
+(int, int)? rightmostTokenRun(
+  CtcResult ctc,
+  int width, {
+  required double maxGap,
+  required double maxEndGap,
+  bool Function(String token)? counts,
+}) {
+  if (ctc.steps.length != ctc.tokens.length || ctc.stepCount <= 0) {
+    return null;
+  }
+  // Steps past stepCount fall on padding beside the line, not on it.
+  final steps = [
+    for (var i = 0; i < ctc.tokens.length; i++)
+      if (ctc.steps[i] < ctc.stepCount &&
+          (counts == null || counts(ctc.tokens[i])))
+        ctc.steps[i],
+  ];
+  if (steps.isEmpty) return null;
+  final pxPerStep = width / ctc.stepCount;
+  final gapSteps = math.max(1, (maxGap / pxPerStep).round());
+  var i = steps.length - 1;
+  while (i > 0 && steps[i] - steps[i - 1] <= gapSteps) {
+    i--;
+  }
+  final left = (steps[i] * pxPerStep).round();
+  final right = math.min(width, ((steps.last + 1) * pxPerStep).round());
+  if (width - right > maxEndGap) return null;
+  return (left, right);
 }
 
 /// Decodes a PaddleOCR CTC recognizer's output.
@@ -61,6 +111,7 @@ class CtcDecoder {
     }
     final tokens = <String>[];
     final confidences = <double>[];
+    final tokenSteps = <int>[];
     var previous = -1;
     for (var t = 0; t < steps; t++) {
       final row = t * classes;
@@ -77,6 +128,7 @@ class CtcDecoder {
       }
       if (best != 0 && best != previous) {
         tokens.add(_classes[best]);
+        tokenSteps.add(t);
         // The exported models end in softmax; fall back to it for logits.
         final isProbability = rowMin >= 0 && bestValue <= 1.0001;
         confidences.add(
@@ -85,7 +137,12 @@ class CtcDecoder {
       }
       previous = best;
     }
-    return CtcResult(tokens, confidences);
+    return CtcResult(
+      tokens,
+      confidences,
+      steps: tokenSteps,
+      stepCount: steps,
+    );
   }
 
   static double _softmaxAt(Float32List v, int row, int classes, int index) {

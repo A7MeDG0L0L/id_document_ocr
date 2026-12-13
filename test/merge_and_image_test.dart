@@ -87,8 +87,9 @@ void main() {
     });
 
     test('recognizer input: height 48, at least 320 wide, zero padding', () {
-      final (data, width) = toRecInput(solid(20, 10, 255, 255, 255));
+      final (data, width, lineWidth) = toRecInput(solid(20, 10, 255, 255, 255));
       expect(width, 320);
+      expect(lineWidth, 96); // 20 x 10 scaled to height 48
       expect(data.length, 3 * 48 * 320);
       expect(data[0], closeTo(1.0, 1e-6)); // white pixel, normalized
       expect(data[48 * 320 - 1], 0); // padding on the right

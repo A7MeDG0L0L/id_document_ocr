@@ -46,11 +46,14 @@ class OcrModels {
 @immutable
 class RecognizedLine {
   /// Creates a line.
-  const RecognizedLine(
-      this.rect, this.text, this.visualTokens, this.confidence);
+  const RecognizedLine(this.rect, this.text, this.visualTokens, this.confidence,
+      {this.textRect});
 
-  /// Where the line is, in the image that was read.
+  /// Where the line is, in the image that was read (padded as it was read).
   final PixelRect rect;
+
+  /// The detected text itself, before padding, when known.
+  final PixelRect? textRect;
 
   /// The text in reading order.
   final String text;
@@ -116,12 +119,20 @@ class PaddleOcrEngine {
 
   /// Recognizes the single text line in [line].
   Future<CtcResult> recognize(RgbaImage line) async {
-    final (data, width) = await Isolate.run(() => toRecInput(line));
+    final (data, width, lineWidth) = await Isolate.run(() => toRecInput(line));
     final out = await _rec.run({
       _rec.inputNames.first: OrtTensor(data, [1, 3, 48, width]),
     });
     final logits = out[_rec.outputNames.first] ?? out.values.first;
-    return _decoder.decode(logits.data, logits.shape);
+    final result = _decoder.decode(logits.data, logits.shape);
+    if (lineWidth >= width) return result;
+    // A short line is padded on the right: only the first steps cover it.
+    return CtcResult(
+      result.tokens,
+      result.confidences,
+      steps: result.steps,
+      stepCount: math.max(1, (result.stepCount * lineWidth / width).ceil()),
+    );
   }
 
   /// Detects the lines in [image] and recognizes each one. Lines are padded
@@ -141,6 +152,7 @@ class PaddleOcrEngine {
         foldPresentationForms(visualToLogical(ctc.tokens).join()),
         ctc.tokens,
         ctc.confidence,
+        textRect: rect,
       ));
     }
     return result;

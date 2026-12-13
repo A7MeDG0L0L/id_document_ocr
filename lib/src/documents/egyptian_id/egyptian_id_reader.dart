@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 
 import '../../engine/arabic_text.dart';
+import '../../engine/ctc_decoder.dart';
 import '../../engine/db_postprocess.dart';
 import '../../engine/image_ops.dart';
 import '../../engine/paddle_ocr_engine.dart';
@@ -309,8 +310,10 @@ class EgyptianIdReader {
       titleFound = titleLines.any((l) => _titleWords.any(l.text.contains));
     }
 
-    final nameRegion = _box(card, layout.nameBlock, frame);
-    final nameLines = await _engine.readLines(nameRegion);
+    final nameRect = _boxRect(card, layout.nameBlock, frame);
+    final nameRegion = crop(card, nameRect);
+    final nameLines =
+        await _engine.readLines(nameRegion, linePadding: _linePadding);
     final usable = [
       for (final l in nameLines)
         if (!isHeaderLine(l.text) &&
@@ -320,7 +323,7 @@ class EgyptianIdReader {
     // Only the second line found (several name units): the detector often
     // misses a short first name. Read the band one line above it directly.
     if (usable.length == 1 && splitNameUnits(usable.first.text).length >= 2) {
-      final first = await _readLineAbove(nameRegion, usable.first);
+      final first = await _readLineAbove(card, nameRect, usable.first);
       if (first != null) usable.insert(0, first);
     }
     final parsed = parseEgyptianName([for (final l in usable) l.text]);
@@ -481,45 +484,156 @@ class EgyptianIdReader {
     );
   }
 
-  /// Recognizes the band one line height above [second] in [region]: the
-  /// first name's line, when the detector missed it.
+  /// Recognizes the band just above [second] (a line read from [region], a
+  /// rectangle of [card]): the first name's line, when the detector missed
+  /// it. The band may reach above [region], where a card placed a little low
+  /// in the crop has the first name.
   Future<RecognizedLine?> _readLineAbove(
-    RgbaImage region,
+    RgbaImage card,
+    PixelRect region,
     RecognizedLine second,
   ) async {
-    final r = second.rect;
-    final top = r.top - (2.0 * r.height).round();
-    if (top < 0) return null;
-    final left = math.max(0, r.right - 8 * r.height);
-    final band = PixelRect(left, top, r.right - left, (1.9 * r.height).round())
-        .clampTo(region.width, region.height);
-    if (band.width <= 0 || band.height <= 0) return null;
-    final ctc = await _engine.recognize(crop(region, band));
+    // Sized from line 2's own text: its padded rect can be cut short where
+    // it touches the name box's edge.
+    final padded = second.rect;
+    final r = second.textRect ??
+        PixelRect(
+          padded.left,
+          padded.top +
+              (padded.height * _linePadding / (1 + 2 * _linePadding)).round(),
+          padded.width,
+          (padded.height / (1 + 2 * _linePadding)).round(),
+        );
+    final lineHeight = r.height.toDouble();
+    if (lineHeight <= 0) return null;
+    final lineTop = region.top + r.top;
+    final bandTop = lineTop - 1.35 * lineHeight;
+    // A band reaching above the card would read a first name cut by the
+    // card's edge; leave it unread.
+    if (bandTop < -0.1 * lineHeight) {
+      debugLog?.call('above clipped');
+      return null;
+    }
+    final top = math.max(0, bandTop.round());
+    final bottom = (lineTop + 0.05 * lineHeight).round();
+    final right = region.left + padded.right;
+    final left = math.max(region.left, (right - 10 * lineHeight).round());
+    final band = PixelRect(left, top, right - left, bottom - top)
+        .clampTo(card.width, card.height);
+    if (band.width <= 0 || band.height < 0.8 * lineHeight) {
+      debugLog?.call('above clipped');
+      return null;
+    }
+    // The name is right-aligned with the line below it: anything found that
+    // ends further left than this is the patterned background.
+    final maxEndGap = 2 * lineHeight;
+    // Recognizing the whole band reads the patterned background beside the
+    // name as extra letters. Find the word in it first and read only that.
+    final bandImage = crop(card, band);
+    final words = [
+      for (final b in await _engine.detect(bandImage))
+        if (b.rect.height >= 0.4 * lineHeight &&
+            b.rect.centerY > 0.2 * band.height &&
+            b.rect.centerY < 0.8 * band.height)
+          b,
+    ];
+    final rows = [
+      for (final row in groupIntoLines(words, maxGap: 1.5))
+        if (band.width - row.right <= maxEndGap) row,
+    ];
+    final PixelRect wordRect;
+    if (rows.isNotEmpty) {
+      final word = rows.reduce((a, b) => a.right >= b.right ? a : b);
+      wordRect = padRect(word, _linePadding, band.width, band.height);
+    } else {
+      // The detector often misses this short line altogether. Then the
+      // recognizer finds it: its right-most run of letters, ending at the
+      // band's right edge, is the name.
+      final run = rightmostTokenRun(
+        await _engine.recognize(bandImage),
+        band.width,
+        maxGap: lineHeight,
+        maxEndGap: maxEndGap,
+        counts: (t) => foldPresentationForms(t).runes.any(isArabicLetter),
+      );
+      if (run == null) {
+        debugLog?.call('above nobox');
+        return null;
+      }
+      final pad = (0.5 * lineHeight).round();
+      final left = math.max(0, run.$1 - pad);
+      wordRect = PixelRect(left, 0, band.width - left, band.height);
+    }
+    final ctc = await _engine.recognize(crop(bandImage, wordRect));
     final text = foldPresentationForms(visualToLogical(ctc.tokens).join());
-    final letters = cleanArabicName(text).replaceAll(' ', '');
-    if (letters.length < 2 || isHeaderLine(text)) return null;
-    return RecognizedLine(band, text, ctc.tokens, ctc.confidence);
+    final reason = recoveredFirstNameRejection(text, second.text);
+    if (reason != null) {
+      debugLog?.call('above rejected $reason');
+      return null;
+    }
+    debugLog?.call('above accepted conf=${ctc.confidence.toStringAsFixed(3)}');
+    return RecognizedLine(
+      PixelRect(
+          band.left + wordRect.left - region.left,
+          band.top + wordRect.top - region.top,
+          wordRect.width,
+          wordRect.height),
+      text,
+      ctc.tokens,
+      ctc.confidence,
+    );
   }
+
+  /// Why a first name read from above line 2 ([lineBelow]) is not taken, or
+  /// null when it is. It must be one name (a compound counts as one), with no
+  /// lone letter beside it (a stray mark of the background), not a bare
+  /// compound word, not the card's title and not a name of the line below.
+  /// A wrong pre-filled name is worse than an empty one.
+  @visibleForTesting
+  static String? recoveredFirstNameRejection(String text, String lineBelow) {
+    final words = cleanArabicName(text).split(' ').where((w) => w.isNotEmpty);
+    if (words.join().length < 2) return 'letters';
+    if (isHeaderLine(text)) return 'header';
+    if (words.any((w) => w.length == 1)) return 'lone-letter';
+    final units = splitNameUnits(text);
+    if (units.length != 1) return 'units=${units.length}';
+    if (_bareCompoundWords.contains(units.single)) return 'compound-word';
+    if (splitNameUnits(lineBelow).contains(units.single)) return 'repeat';
+    return null;
+  }
+
+  static const Set<String> _bareCompoundWords = {
+    'عبد',
+    'ابو',
+    'أبو',
+    'الله',
+    'الدين',
+  };
 
   /// [r] (fractions of a card) as pixels of [card], moved and scaled by
   /// [frame].
-  static RgbaImage _box(RgbaImage card, ui.Rect r, _CardFrame? frame) {
+  static RgbaImage _box(RgbaImage card, ui.Rect r, _CardFrame? frame) =>
+      crop(card, _boxRect(card, r, frame));
+
+  /// Where [_box] crops: [r] placed on [card] by [frame].
+  static PixelRect _boxRect(RgbaImage card, ui.Rect r, _CardFrame? frame) {
     final f = frame ?? _CardFrame.identity;
     final w = card.width * f.scale;
     final h = card.height * f.scale;
-    return crop(
-      card,
-      PixelRect(
-        (f.left + r.left * w).round(),
-        (f.top + r.top * h).round(),
-        (r.width * w).round(),
-        (r.height * h).round(),
-      ).clampTo(card.width, card.height),
-    );
+    return PixelRect(
+      (f.left + r.left * w).round(),
+      (f.top + r.top * h).round(),
+      (r.width * w).round(),
+      (r.height * h).round(),
+    ).clampTo(card.width, card.height);
   }
 
   /// Reads of the number that must agree on it (of four or more).
   static const int minNationalIdVotes = 2;
+
+  /// How much each name line is padded, above and below, before it is
+  /// recognized (a fraction of its height).
+  static const double _linePadding = 0.15;
 
   /// Logs the anchors found, for tuning. Development only.
   @visibleForTesting

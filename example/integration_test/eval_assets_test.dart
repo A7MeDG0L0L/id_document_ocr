@@ -119,8 +119,8 @@ void main() {
       final crops = _cropsDefine.isEmpty
           ? (regions.isEmpty ? ['full'] : ['tight', 'loose'])
           : _list(_cropsDefine);
-      String? anchors;
-      EgyptianIdReader.debugLog = (m) => anchors = m;
+      final debug = <String>[];
+      EgyptianIdReader.debugLog = debug.add;
       for (final modelName in models) {
         // "<recognizer>_boxes" reads from the layout's fixed boxes only.
         final boxes = modelName.endsWith('_boxes');
@@ -158,9 +158,9 @@ void main() {
                   'third': front.thirdName.value,
                   'nameLines': front.nameLines,
                   'frontMs': front.elapsed.inMilliseconds,
-                  'anchors': anchors,
+                  'anchors': debug.join(' | '),
                 });
-                anchors = null;
+                debug.clear();
               }
               if (side != 'front') {
                 final back = await reader.readBack(bytes, cardRegion: region);

@@ -162,8 +162,9 @@ DetInput toDetInput(RgbaImage src, {int longSide = 960}) {
 /// [height] keeping the aspect ratio, BGR normalized as `(v / 255 - 0.5) / 0.5`,
 /// and zero-padded on the right to at least [minWidth].
 ///
-/// Returns the tensor data (`[1, 3, height, width]`) and its width.
-(Float32List, int) toRecInput(
+/// Returns the tensor data (`[1, 3, height, width]`), its width, and the
+/// width the line itself fills (the rest is padding).
+(Float32List, int, int) toRecInput(
   RgbaImage line, {
   int height = 48,
   int minWidth = 320,
@@ -186,7 +187,7 @@ DetInput toDetInput(RgbaImage src, {int longSide = 960}) {
       out[2 * plane + d] = p[s] / 127.5 - 1.0; // R
     }
   }
-  return (out, width);
+  return (out, width, scaledWidth);
 }
 
 /// Grey-level contrast-limited adaptive histogram equalization (CLAHE).

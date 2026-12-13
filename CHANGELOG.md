@@ -1,3 +1,23 @@
+## 0.1.0-dev.4
+
+* First name: when the detector misses the short first-name line, it is now
+  read from a band sized from the line below and placed on the card (it used
+  to give up whenever that band reached above the name box, which was almost
+  always). The band is narrowed to the word before it is read: to the
+  right-aligned word the detector finds in it, else to the recognizer's
+  right-most run of letters, so the patterned background beside the name no
+  longer reads as extra letters. It is left unread when the band would reach
+  past the card's edge, or the read is not a single name, has a stray lone
+  letter, is a bare «عبد»/«الدين», repeats the line below or is the title.
+* On 93 labeled real card fronts, read with a 5% crop margin: first name
+  80% → 94%, all three names 77% → 88%, the number unchanged at 95% and never
+  wrong. Over six crops (aligned, 5% margin, and 4% off-centre each way),
+  wrong first names went from 23 to 17 in all. On 300 more card photos (no
+  labels), 23 more first names read and no field that was read before
+  changed.
+* `RecognizedLine.textRect`: the detected text before padding.
+* Internal: the CTC decoder records where on the line each letter was read.
+
 ## 0.1.0-dev.3
 
 * Bundled recognizer: PaddleOCR's own PP-OCRv5 Arabic mobile model, replacing

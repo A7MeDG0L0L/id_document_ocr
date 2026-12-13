@@ -48,4 +48,89 @@ void main() {
     final d = CtcDecoder.fromDictionaryText('أ\r\nب\n٠\n\n');
     expect(d.dictionarySize, 3);
   });
+
+  test('records the time step of each token', () {
+    final result = decoder.decode(rows([1, 1, 0, 1, 2, 4, 3, 3], 5), [1, 8, 5]);
+    expect(result.steps, [0, 3, 4, 5, 6]);
+    expect(result.stepCount, 8);
+  });
+
+  group('rightmostTokenRun', () {
+    // 40 steps over 400 px: 10 px a step.
+    CtcResult at(List<int> steps) => CtcResult(
+          [for (final _ in steps) 'ب'],
+          [for (final _ in steps) 0.9],
+          steps: steps,
+          stepCount: 40,
+        );
+
+    test('keeps the run at the right edge, drops letters far to its left', () {
+      final run = rightmostTokenRun(at([2, 3, 30, 32, 34, 36, 38]), 400,
+          maxGap: 30, maxEndGap: 60);
+      expect(run, (300, 390));
+    });
+
+    test('a gap up to maxGap stays inside the run (a compound name)', () {
+      final run = rightmostTokenRun(at([26, 28, 31, 33, 38]), 400,
+          maxGap: 50, maxEndGap: 60);
+      expect(run, (260, 390));
+    });
+
+    test('null when the run ends far from the right edge', () {
+      expect(
+        rightmostTokenRun(at([5, 6, 7]), 400, maxGap: 30, maxEndGap: 60),
+        isNull,
+      );
+    });
+
+    test('only counted tokens are measured: a space does not bridge a gap', () {
+      final ctc = CtcResult(
+        ['ن', ' ', 'د', 'م', 'ح', 'م'],
+        [0.9, 0.9, 0.9, 0.9, 0.9, 0.9],
+        steps: [24, 28, 32, 34, 36, 39],
+        stepCount: 42,
+      );
+      // 400 px over 42 steps: about 9.5 px a step; maxGap 40 px = 4 steps.
+      expect(
+        rightmostTokenRun(ctc, 400, maxGap: 40, maxEndGap: 80)!.$1,
+        229, // the space bridges the stray letter
+      );
+      expect(
+        rightmostTokenRun(ctc, 400,
+                maxGap: 40, maxEndGap: 80, counts: (t) => t.trim().isNotEmpty)!
+            .$1,
+        305, // from the name's first letter
+      );
+    });
+
+    test('steps past stepCount (padding beside a short line) are ignored', () {
+      final ctc = CtcResult(
+        ['ب', 'ب', 'ب'],
+        [0.9, 0.9, 0.9],
+        steps: [20, 24, 31],
+        stepCount: 30,
+      );
+      expect(
+          rightmostTokenRun(ctc, 300, maxGap: 50, maxEndGap: 60), (200, 250));
+    });
+
+    test('null without tokens or positions', () {
+      expect(
+        rightmostTokenRun(const CtcResult([], []), 400,
+            maxGap: 30, maxEndGap: 60),
+        isNull,
+      );
+      expect(
+        rightmostTokenRun(const CtcResult(['ب'], [0.9]), 400,
+            maxGap: 30, maxEndGap: 60),
+        isNull,
+      );
+      expect(
+        rightmostTokenRun(
+            const CtcResult(['ب'], [0.9], steps: [3], stepCount: 0), 400,
+            maxGap: 30, maxEndGap: 60),
+        isNull,
+      );
+    });
+  });
 }

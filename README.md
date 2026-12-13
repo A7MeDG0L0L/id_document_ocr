@@ -12,8 +12,9 @@ cloud service and no telemetry; ONNX Runtime is pinned to 1.28.0, before telemet
 > - Android (minSdk 24) and iOS (15.1 and later).
 > - Measured on 93 labeled photos of real card fronts (87 with a legible number, 86 with legible names), each read
 >   with the card's crop grown by 5% a side, as a camera guide frame gives it: the national ID number is right on
->   95% and **never wrong** (it is left unread instead); all three names are right on 77%, the first name on 80%.
->   Treat every value as a suggestion the user confirms.
+>   95% and **never wrong** (it is left unread instead); the first name is right on 94%, all three names on 88%.
+>   With the card 4% off-centre in that crop: the number 93–98%, the first name 91–94%, all three names 84–87%.
+>   These are photos, not live camera frames; treat every value as a suggestion the user confirms.
 
 ## What it does
 - Reads the front (name and national number) and the back (national number again).
