@@ -1,3 +1,11 @@
+## 0.1.0-dev.5
+
+* A first name-line of several names is taken as the father's line (the
+  first name's own line was missed, and the line after it is the address):
+  the first name is then read from above it, or left unread, instead of
+  filling the father's names in as the first name. No change on the 93
+  labeled fronts; seen on a card through the Android emulator's camera.
+
 ## 0.1.0-dev.4
 
 * First name: when the detector misses the short first-name line, it is now

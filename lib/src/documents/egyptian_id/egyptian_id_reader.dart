@@ -320,6 +320,13 @@ class EgyptianIdReader {
             cleanArabicName(l.text).replaceAll(' ', '').length >= 2)
           l,
     ];
+    // The first name is one name (a compound counts as one). A first line of
+    // several names is the father's line, read as the first when the first
+    // name's own line was missed: what follows it is the address. Keep it
+    // alone, as line 2, and look for the first name above it.
+    if (usable.length >= 2 && splitNameUnits(usable.first.text).length >= 2) {
+      usable.removeRange(1, usable.length);
+    }
     // Only the second line found (several name units): the detector often
     // misses a short first name. Read the band one line above it directly.
     if (usable.length == 1 && splitNameUnits(usable.first.text).length >= 2) {
