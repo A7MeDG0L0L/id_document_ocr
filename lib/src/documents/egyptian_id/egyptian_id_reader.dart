@@ -320,6 +320,17 @@ class EgyptianIdReader {
             cleanArabicName(l.text).replaceAll(' ', '').length >= 2)
           l,
     ];
+    // The father's line read as the first (the first name's own line was
+    // missed): three names or more on the first line, and what follows is
+    // not a name line (the address, or marks). Keep it alone, as line 2,
+    // and look for the first name above it. When what follows is a name
+    // line, nothing moves (the first name is left unread below).
+    if (usable.length >= 2 &&
+        looksLikeFathersLine(usable.first.text) &&
+        !looksLikeNameLine(usable[1].text)) {
+      debugLog?.call('names fathers-line moved');
+      usable.removeRange(1, usable.length);
+    }
     // Only the second line found (several name units): the detector often
     // misses a short first name. Read the band one line above it directly.
     if (usable.length == 1 && splitNameUnits(usable.first.text).length >= 2) {
@@ -599,6 +610,14 @@ class EgyptianIdReader {
   @visibleForTesting
   static bool looksLikeFathersLine(String line) =>
       splitNameUnits(line).length >= 3;
+
+  /// Whether [line] reads as a line of names: two names or more, none a
+  /// lone letter.
+  @visibleForTesting
+  static bool looksLikeNameLine(String line) {
+    final units = splitNameUnits(line);
+    return units.length >= 2 && units.every((u) => u.length >= 2);
+  }
 
   /// Why a first name read from above line 2 ([lineBelow]) is not taken, or
   /// null when it is. It must be one name (a compound counts as one), with no

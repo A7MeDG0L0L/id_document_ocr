@@ -19,6 +19,19 @@ void main() {
     });
   });
 
+  group('looksLikeNameLine', () {
+    test('two names or more, none a lone letter', () {
+      expect(EgyptianIdReader.looksLikeNameLine('محمد علي'), isTrue);
+      expect(EgyptianIdReader.looksLikeNameLine('محمد علي حسن'), isTrue);
+    });
+
+    test('one name, or a lone letter among them, is not', () {
+      expect(EgyptianIdReader.looksLikeNameLine('القاهرة'), isFalse);
+      expect(EgyptianIdReader.looksLikeNameLine('ب شارع'), isFalse);
+      expect(EgyptianIdReader.looksLikeNameLine(''), isFalse);
+    });
+  });
+
   group('recoveredFirstNameRejection', () {
     test('takes one name, including a compound', () {
       expect(reject('أحمد'), isNull);

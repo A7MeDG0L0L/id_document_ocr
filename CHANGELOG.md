@@ -1,3 +1,13 @@
+## 0.1.0-dev.7
+
+* The father's line read as the first line is moved back to line 2 (and the
+  first name looked for above it) only when the line after it is not a
+  line of names (fewer than two names, or a lone letter): the address or
+  marks. Seen on cards through the Android emulator's camera, where the
+  second name came out as a single letter. On the 93 labeled fronts it
+  fired twice and changed no count; on the 300 unlabeled fronts it never
+  fired.
+
 ## 0.1.0-dev.6
 
 * Replaces dev.5's father's-line guard, which on the labeled set made the
