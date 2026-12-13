@@ -320,13 +320,6 @@ class EgyptianIdReader {
             cleanArabicName(l.text).replaceAll(' ', '').length >= 2)
           l,
     ];
-    // The first name is one name (a compound counts as one). A first line of
-    // several names is the father's line, read as the first when the first
-    // name's own line was missed: what follows it is the address. Keep it
-    // alone, as line 2, and look for the first name above it.
-    if (usable.length >= 2 && splitNameUnits(usable.first.text).length >= 2) {
-      usable.removeRange(1, usable.length);
-    }
     // Only the second line found (several name units): the detector often
     // misses a short first name. Read the band one line above it directly.
     if (usable.length == 1 && splitNameUnits(usable.first.text).length >= 2) {
@@ -334,6 +327,15 @@ class EgyptianIdReader {
       if (first != null) usable.insert(0, first);
     }
     final parsed = parseEgyptianName([for (final l in usable) l.text]);
+    // A first name is one name, or two («نور الهدى»). Three or more is
+    // another line (the father's) read as the first: leave it unread rather
+    // than fill it in wrong.
+    final first = parsed.first != null && looksLikeFathersLine(parsed.first!)
+        ? null
+        : parsed.first;
+    if (first == null && parsed.first != null) {
+      debugLog?.call('names first of 3+ names left unread');
+    }
     final firstConfidence = usable.isEmpty ? 0.0 : usable.first.confidence;
     final restConfidence =
         usable.length > 1 ? usable[1].confidence : firstConfidence;
@@ -361,7 +363,7 @@ class EgyptianIdReader {
 
     return EgyptianIdFront(
       nationalId: nationalId,
-      firstName: _name(parsed.first, firstConfidence),
+      firstName: _name(first, firstConfidence),
       secondName: _name(parsed.second, restConfidence),
       thirdName: _name(parsed.third, restConfidence),
       nameLines: [for (final l in nameLines) l.text],
@@ -590,6 +592,13 @@ class EgyptianIdReader {
       ctc.confidence,
     );
   }
+
+  /// Whether a name block's first line is really the father's line (father,
+  /// grandfather and family: three names or more). A first name is one name,
+  /// or two («نور الهدى»), so two names are still taken as the first name.
+  @visibleForTesting
+  static bool looksLikeFathersLine(String line) =>
+      splitNameUnits(line).length >= 3;
 
   /// Why a first name read from above line 2 ([lineBelow]) is not taken, or
   /// null when it is. It must be one name (a compound counts as one), with no

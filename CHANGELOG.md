@@ -1,10 +1,23 @@
+## 0.1.0-dev.6
+
+* Replaces dev.5's father's-line guard, which on the labeled set made the
+  second and third names worse on the cards it fired on (and would have
+  broken a two-word given name such as «نور الهدى»). Now a first name of
+  three names or more is left unread instead of filled in; nothing else
+  moves.
+* Measured on the final code. On 93 labeled fronts over six crops: wrong
+  first names 23 (before dev.4) → 16, with second and third names unchanged.
+  On 300 unlabeled fronts against 0.1.0-dev.3: 24 more first names read, 2
+  three-name first names left unread, and no other field changed (numbers
+  290 = 290).
+
 ## 0.1.0-dev.5
 
 * A first name-line of several names is taken as the father's line (the
   first name's own line was missed, and the line after it is the address):
   the first name is then read from above it, or left unread, instead of
-  filling the father's names in as the first name. No change on the 93
-  labeled fronts; seen on a card through the Android emulator's camera.
+  filling the father's names in as the first name. Seen on a card through
+  the Android emulator's camera.
 
 ## 0.1.0-dev.4
 

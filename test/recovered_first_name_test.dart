@@ -5,6 +5,20 @@ void main() {
   String? reject(String text, [String below = 'محمد علي حسن']) =>
       EgyptianIdReader.recoveredFirstNameRejection(text, below);
 
+  group('looksLikeFathersLine', () {
+    test("three names or more: the father's line", () {
+      expect(EgyptianIdReader.looksLikeFathersLine('محمد علي حسن'), isTrue);
+      expect(
+          EgyptianIdReader.looksLikeFathersLine('محمد علي حسن كمال'), isTrue);
+    });
+
+    test('one or two names: a first name (two-word given names exist)', () {
+      expect(EgyptianIdReader.looksLikeFathersLine('أحمد'), isFalse);
+      expect(EgyptianIdReader.looksLikeFathersLine('نور الهدى'), isFalse);
+      expect(EgyptianIdReader.looksLikeFathersLine('عبد الرحمن'), isFalse);
+    });
+  });
+
   group('recoveredFirstNameRejection', () {
     test('takes one name, including a compound', () {
       expect(reject('أحمد'), isNull);
