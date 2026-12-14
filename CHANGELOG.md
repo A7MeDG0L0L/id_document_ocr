@@ -12,6 +12,13 @@
   at full size and within 1.6/255 on average when scaled. On a Galaxy Note 9 the full-size
   difference was under 1/255 on average.
 * `decodeCard` reads the photo's width from its header and decodes with `decodeRgba`.
+* Names when the card fills less of the crop: when the anchors miss the subtitle but the
+  name box reads it, the card is placed from it and the number row, and the box read there
+  is kept if it holds more confident name lines. Header lines read with OCR slips
+  («بصاقة خقيق الشخصب», «جمورية صة الحربيَة») are header, never names. On the 93 labelled
+  fronts with the card 20% smaller in the crop: all three names 73.3% → 79.1%, first name
+  77.9% → 83.7%; 10% smaller: 70.9% → 73.3%; a card that fills the crop is unchanged
+  (90.7%), and so is the number everywhere.
 * On Android a native plugin without `decodeRgba` (an app built before this version) is a
   `StateError`, never a silent fall back to the GPU path. Decodes larger than an eighth of
   the app's heap are refused with a `PlatformException`; pass a smaller `targetWidth`.

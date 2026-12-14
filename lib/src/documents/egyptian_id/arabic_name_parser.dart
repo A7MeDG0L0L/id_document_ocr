@@ -44,9 +44,56 @@ class ParsedArabicName {
   String toString() => 'ParsedArabicName($first | $second | $third)';
 }
 
-/// Whether [line] looks like part of the card header rather than a name.
+/// Whether [line] looks like part of the card header rather than a name:
+/// it holds a header word, or it reads like one of the two header lines
+/// with OCR slips («بصاقة خقيق الشخصب»).
 bool isHeaderLine(String line) =>
-    cleanArabicName(line).split(' ').any(_headerWords.contains);
+    cleanArabicName(line).split(' ').any(_headerWords.contains) ||
+    looksLikeHeaderLine(line);
+
+/// The card's two printed header lines, letters only.
+const String _headerTitle = 'جمهوريةمصرالعربية';
+const String _headerSubtitle = 'بطاقةتحقيقالشخصية';
+
+/// Whether [line] reads like the subtitle «بطاقة تحقيق الشخصية», allowing OCR
+/// slips: at most a third of its letters wrong, missing or extra. Extra text
+/// on either side of it is ignored.
+bool looksLikeSubtitle(String line) => _readsLike(line, _headerSubtitle);
+
+/// Whether [line] reads like either header line, «جمهورية مصر العربية» or
+/// «بطاقة تحقيق الشخصية», as [looksLikeSubtitle] allows.
+bool looksLikeHeaderLine(String line) =>
+    _readsLike(line, _headerTitle) || _readsLike(line, _headerSubtitle);
+
+bool _readsLike(String line, String target) {
+  final letters = cleanArabicName(line).replaceAll(' ', '');
+  if (letters.length * 2 < target.length) return false;
+  return substringEditDistance(letters, target) * 3 <= target.length;
+}
+
+/// The fewest letters to change, add or drop to turn some run of [text]
+/// into [target]: text before and after that run costs nothing.
+@visibleForTesting
+int substringEditDistance(String text, String target) {
+  // Row i: target's first i letters; column j: text's first j letters.
+  // Row 0 is all zeros (any text before the run is free).
+  var previous = List<int>.filled(text.length + 1, 0);
+  for (var i = 1; i <= target.length; i++) {
+    final current = List<int>.filled(text.length + 1, 0)..[0] = i;
+    for (var j = 1; j <= text.length; j++) {
+      final substitute = previous[j - 1] +
+          (target.codeUnitAt(i - 1) == text.codeUnitAt(j - 1) ? 0 : 1);
+      final drop = previous[j] + 1;
+      final add = current[j - 1] + 1;
+      current[j] = substitute < drop
+          ? (substitute < add ? substitute : add)
+          : (drop < add ? drop : add);
+    }
+    previous = current;
+  }
+  // Any text after the run is free: the best end column.
+  return previous.reduce((a, b) => a < b ? a : b);
+}
 
 /// Splits a cleaned name line into name units, keeping compound names
 /// together: «عبد»/«أبو» bind to the next word, «الله»/«الدين» to the previous.

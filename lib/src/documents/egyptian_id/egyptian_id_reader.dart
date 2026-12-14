@@ -292,6 +292,7 @@ class EgyptianIdReader {
       found?.frame,
       found?.number,
       titleFound: found?.titleFound ?? false,
+      numberAnchor: found?.numberRect,
     );
   }
 
@@ -303,6 +304,7 @@ class EgyptianIdReader {
     _CardFrame? frame,
     _Segment? numberRow, {
     bool titleFound = false,
+    PixelRect? numberAnchor,
   }) async {
     // The anchor search already read the title when it found it.
     if (!titleFound) {
@@ -311,10 +313,41 @@ class EgyptianIdReader {
       titleFound = titleLines.any((l) => _titleWords.any(l.text.contains));
     }
 
-    final nameRect = _boxRect(card, layout.nameBlock, frame);
-    final nameRegion = crop(card, nameRect);
-    final nameLines =
-        await _engine.readLines(nameRegion, linePadding: _linePadding);
+    var nameRect = _boxRect(card, layout.nameBlock, frame);
+    var nameLines = await _engine.readLines(crop(card, nameRect),
+        linePadding: _linePadding);
+    // The anchors missed the subtitle, yet the name box read it: the box sits
+    // on the header, as when the card fills less of the crop than the frame
+    // assumed (its size comes from both anchors only). Place the card from
+    // the subtitle read here and the number row, and read the names there.
+    if (!titleFound) {
+      final subtitle = nameLines.where((l) => looksLikeSubtitle(l.text));
+      if (subtitle.isNotEmpty) {
+        final t = subtitle.first.textRect ?? subtitle.first.rect;
+        final placed = _CardFrame.fromAnchors(
+          card.width,
+          card.height,
+          title: PixelRect(
+              nameRect.left + t.left, nameRect.top + t.top, t.width, t.height),
+          number: numberAnchor,
+        );
+        if (placed != null) {
+          // Kept only when it holds more confident name lines than the box
+          // as first placed: a box that already holds both lines stays.
+          final placedRect = _boxRect(card, layout.nameBlock, placed);
+          final placedLines = await _engine.readLines(crop(card, placedRect),
+              linePadding: _linePadding);
+          final kept = _nameEvidence(placedLines) > _nameEvidence(nameLines);
+          debugLog?.call('names placed from the subtitle, '
+              'scale ${placed.scale.toStringAsFixed(2)}, '
+              '${kept ? 'kept' : 'not better'}');
+          if (kept) {
+            nameRect = placedRect;
+            nameLines = placedLines;
+          }
+        }
+      }
+    }
     final usable = [
       for (final l in nameLines)
         if (!isHeaderLine(l.text) &&
@@ -463,7 +496,13 @@ class EgyptianIdReader {
   /// Where the card sits in [card] (the crop), from two printed anchors:
   /// the title's second line and the 14-digit row. Null when neither is found
   /// (the boxes then go where [layout] expects them).
-  Future<({_CardFrame? frame, _Segment? number, bool titleFound})> _locateFront(
+  Future<
+      ({
+        _CardFrame? frame,
+        _Segment? number,
+        PixelRect? numberRect,
+        bool titleFound,
+      })> _locateFront(
     RgbaImage card,
   ) async {
     final w = card.width;
@@ -490,7 +529,7 @@ class EgyptianIdReader {
         final text = foldPresentationForms(visualToLogical(ctc.tokens).join());
         // The title's second line, in plain type (the first is calligraphy
         // that rarely reads).
-        if (_subtitleWords.any(text.contains)) {
+        if (_subtitleWords.any(text.contains) || looksLikeSubtitle(text)) {
           if (title == null || rect.top < title.top) title = rect;
         }
       }
@@ -501,6 +540,7 @@ class EgyptianIdReader {
     return (
       frame: _CardFrame.fromAnchors(w, h, title: title, number: numberRect),
       number: number,
+      numberRect: numberRect,
       titleFound: title != null,
     );
   }
@@ -604,6 +644,18 @@ class EgyptianIdReader {
       ctc.confidence,
     );
   }
+
+  /// How many of [lines] read like confident name lines, up to the two a
+  /// card has: not the header, two letters or more, confidence 0.5 or more.
+  static int _nameEvidence(List<RecognizedLine> lines) => math.min(
+        2,
+        lines
+            .where((l) =>
+                l.confidence >= 0.5 &&
+                !isHeaderLine(l.text) &&
+                cleanArabicName(l.text).replaceAll(' ', '').length >= 2)
+            .length,
+      );
 
   /// Whether a name block's first line is really the father's line (father,
   /// grandfather and family: three names or more). A first name is one name,

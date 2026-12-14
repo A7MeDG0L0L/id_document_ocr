@@ -1,5 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:id_document_ocr/id_document_ocr.dart';
+import 'package:id_document_ocr/src/documents/egyptian_id/arabic_name_parser.dart'
+    show
+        isHeaderLine,
+        looksLikeHeaderLine,
+        looksLikeSubtitle,
+        substringEditDistance;
 
 void main() {
   group('splitNameUnits', () {
@@ -66,6 +72,55 @@ void main() {
     test('nothing usable gives nulls', () {
       final name = parseEgyptianName(['', '١٢٣']);
       expect([name.first, name.second, name.third], [null, null, null]);
+    });
+  });
+
+  group('header lines read with OCR slips', () {
+    test('substringEditDistance ignores text around the run', () {
+      expect(substringEditDistance('abc', 'abc'), 0);
+      expect(substringEditDistance('xxabcxx', 'abc'), 0);
+      expect(substringEditDistance('abd', 'abc'), 1);
+      expect(substringEditDistance('ac', 'abc'), 1);
+      expect(substringEditDistance('', 'abc'), 3);
+    });
+
+    // Real misreadings of «بطاقة تحقيق الشخصية» from a phone's photos.
+    for (final read in [
+      'بطاقة تحقيق الشخصية',
+      'بطاقةة تحقيق الشخصية',
+      'بصاقة خقيق الشخصب',
+      'بطاقة غحقيق الشخصية',
+      'بطاقة تحقيق الدخمية',
+      'بطاققة غقيق الشخصية',
+    ]) {
+      test('«$read» is the subtitle', () {
+        expect(looksLikeSubtitle(read), isTrue);
+        expect(isHeaderLine(read), isTrue);
+      });
+    }
+
+    test('a misread first header line is a header line', () {
+      expect(looksLikeHeaderLine('جمورية صة الحربيَة'), isTrue);
+      expect(isHeaderLine('جمورية صة الحربيَة'), isTrue);
+    });
+
+    for (final name in [
+      'محمد احمد علي',
+      'عبدالرحمن محمود حسن',
+      'فاطمة الزهراء',
+      'محمود',
+      'ابراهيم عبدالعزيز',
+    ]) {
+      test('«$name» is a name, not a header', () {
+        expect(looksLikeSubtitle(name), isFalse);
+        expect(looksLikeHeaderLine(name), isFalse);
+        expect(isHeaderLine(name), isFalse);
+      });
+    }
+
+    test('other card text is not the subtitle', () {
+      expect(looksLikeSubtitle('محافظة القاهرة'), isFalse);
+      expect(looksLikeSubtitle('شارع التحرير الدقي الجيزة'), isFalse);
     });
   });
 }
