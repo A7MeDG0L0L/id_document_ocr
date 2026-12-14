@@ -1,3 +1,17 @@
+## 0.1.0-dev.8
+
+* Android: photos are decoded on the CPU in the plugin, never on the GPU. On phones where Flutter's
+  Impeller renderer runs on OpenGL ES (Flutter 3.47 keeps Exynos 7870-9825, older MediaTek and
+  Huawei phones off Vulkan), resizing or reading back a decoded `ui.Image` could abort the app
+  with `blit_pass_gles.cc(88) ... Must be able to encode GL commands without error`
+  (flutter#195319). Seen on a Galaxy Note 9 (Exynos 9810, Mali-G72) while scanning. A loop of
+  `dart:ui` decodes crashed in 2 of 3 runs there; the CPU decode ran without one.
+* New `decodeRgba(bytes, {targetWidth})`: the decode the reader uses, upright (EXIF orientation
+  applied, as Flutter shows it) and sized as `ui.instantiateImageCodec` sizes it. Against
+  `dart:ui` on all eight EXIF orientations it matched pixel for pixel at full size and within
+  1.6/255 on average when scaled.
+* `decodeCard` reads the photo's width from its header and decodes with `decodeRgba`.
+
 ## 0.1.0-dev.7
 
 * The father's line read as the first line is moved back to line 2 (and the

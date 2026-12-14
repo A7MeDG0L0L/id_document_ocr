@@ -1,15 +1,23 @@
 package io.github.a7medg0l0l.id_document_ocr;
 
 import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.media.ExifInterface;
 import android.os.Handler;
 import android.os.Looper;
 
 import androidx.annotation.NonNull;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -29,11 +37,17 @@ import io.flutter.plugin.common.MethodChannel.MethodCallHandler;
 import io.flutter.plugin.common.MethodChannel.Result;
 
 /**
- * Runs ONNX models with ONNX Runtime for the Dart side of id_document_ocr.
+ * Runs ONNX models with ONNX Runtime for the Dart side of id_document_ocr, and decodes photos
+ * to RGBA on the CPU.
  *
  * <p>Every session is created, run and closed on one background thread, so sessions are never
- * touched concurrently and the platform thread never blocks. Results are posted back on the
+ * touched concurrently and the platform thread never blocks. Photos are decoded on a second
+ * background thread, so a decode never waits behind a model run. Results are posted back on the
  * platform thread, as MethodChannel requires.
+ *
+ * <p>The decode exists because Flutter's Impeller renderer on OpenGL ES (the fallback on Exynos,
+ * older MediaTek, Huawei and some Mali phones) can abort the app when a decoded {@code ui.Image}
+ * is resized or read back on the GPU while a camera preview is drawing (flutter#195319).
  */
 public class IdDocumentOcrPlugin implements FlutterPlugin, MethodCallHandler {
   private static final String CHANNEL = "io.github.a7medg0l0l/id_document_ocr";
@@ -45,6 +59,7 @@ public class IdDocumentOcrPlugin implements FlutterPlugin, MethodCallHandler {
   private MethodChannel channel;
   private FlutterPluginBinding binding;
   private ExecutorService worker;
+  private ExecutorService decoder;
   private OrtEnvironment env;
   private int nextSessionId = 1;
 
@@ -72,6 +87,7 @@ public class IdDocumentOcrPlugin implements FlutterPlugin, MethodCallHandler {
   public void onAttachedToEngine(@NonNull FlutterPluginBinding flutterPluginBinding) {
     binding = flutterPluginBinding;
     worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "id_document_ocr"));
+    decoder = Executors.newSingleThreadExecutor(r -> new Thread(r, "id_document_ocr_decode"));
     channel = new MethodChannel(flutterPluginBinding.getBinaryMessenger(), CHANNEL);
     channel.setMethodCallHandler(this);
   }
@@ -90,6 +106,10 @@ public class IdDocumentOcrPlugin implements FlutterPlugin, MethodCallHandler {
           sessions.clear();
         });
     closing.shutdown();
+    if (decoder != null) {
+      decoder.shutdown();
+      decoder = null;
+    }
     binding = null;
   }
 
@@ -109,6 +129,14 @@ public class IdDocumentOcrPlugin implements FlutterPlugin, MethodCallHandler {
         break;
       case "close":
         executor.execute(() -> reply(result, () -> close(call)));
+        break;
+      case "decodeRgba":
+        final ExecutorService decodes = decoder;
+        if (decodes == null) {
+          result.error("detached", "The plugin is detached from the engine.", null);
+          return;
+        }
+        decodes.execute(() -> reply(result, () -> decodeRgba(call)));
         break;
       default:
         result.notImplemented();
@@ -234,6 +262,139 @@ public class IdDocumentOcrPlugin implements FlutterPlugin, MethodCallHandler {
       holder.close();
     }
     return null;
+  }
+
+  /**
+   * Decodes {@code bytes} (an encoded image) to RGBA on the CPU, upright: with its EXIF
+   * orientation applied, as Flutter shows it. {@code targetWidth} above zero scales it to that
+   * width, the height following as {@code dart:ui} computes it ({@code targetWidth ~/ (width /
+   * height)}); otherwise it keeps its size.
+   */
+  private Map<String, Object> decodeRgba(MethodCall call) throws IOException {
+    try {
+      return decodeRgbaOrThrow(call);
+    } catch (OutOfMemoryError e) {
+      // An Error would end the decode thread, and Android ends the app for an uncaught one.
+      throw new IOException("Not enough memory to decode the image.");
+    }
+  }
+
+  private Map<String, Object> decodeRgbaOrThrow(MethodCall call) throws IOException {
+    final byte[] bytes = call.argument("bytes");
+    final Integer requestedWidth = call.argument("targetWidth");
+    if (bytes == null || bytes.length == 0) {
+      throw new IllegalArgumentException("No image bytes.");
+    }
+
+    final BitmapFactory.Options bounds = new BitmapFactory.Options();
+    bounds.inJustDecodeBounds = true;
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+      throw new IOException("Not an image this device can decode.");
+    }
+
+    final int orientation = exifOrientation(bytes);
+    final boolean swaps = orientation >= ExifInterface.ORIENTATION_TRANSPOSE;
+    final int uprightWidth = swaps ? bounds.outHeight : bounds.outWidth;
+    final int uprightHeight = swaps ? bounds.outWidth : bounds.outHeight;
+    final int width =
+        requestedWidth != null && requestedWidth > 0 ? requestedWidth : uprightWidth;
+    final int height =
+        Math.max(1, (int) (width / ((double) uprightWidth / uprightHeight)));
+
+    // Decode at the smallest power-of-two reduction still at least the target size, so the
+    // final scale is under 2x and bilinear filtering keeps the detail.
+    int sample = 1;
+    while (uprightWidth / (sample * 2) >= width && uprightHeight / (sample * 2) >= height) {
+      sample *= 2;
+    }
+    final BitmapFactory.Options options = new BitmapFactory.Options();
+    options.inSampleSize = sample;
+    options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+    final Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+    if (decoded == null) {
+      throw new IOException("Could not decode the image.");
+    }
+
+    final Bitmap upright = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+    try {
+      final int dw = decoded.getWidth();
+      final int dh = decoded.getHeight();
+      final Matrix matrix = orientationMatrix(orientation, dw, dh);
+      final float shownWidth = swaps ? dh : dw;
+      final float shownHeight = swaps ? dw : dh;
+      matrix.postScale(width / shownWidth, height / shownHeight);
+      new Canvas(upright).drawBitmap(decoded, matrix, new Paint(Paint.FILTER_BITMAP_FLAG));
+
+      // ARGB_8888 is laid out R, G, B, A in memory, which is what Dart's RgbaImage holds.
+      final ByteBuffer pixels = ByteBuffer.allocate(width * height * 4);
+      upright.copyPixelsToBuffer(pixels);
+
+      final Map<String, Object> reply = new HashMap<>();
+      reply.put("width", width);
+      reply.put("height", height);
+      reply.put("pixels", pixels.array());
+      return reply;
+    } finally {
+      decoded.recycle();
+      upright.recycle();
+    }
+  }
+
+  /** The EXIF orientation of {@code bytes}, or normal when it has none or can't be read. */
+  private static int exifOrientation(byte[] bytes) {
+    try (InputStream in = new ByteArrayInputStream(bytes)) {
+      final int value =
+          new ExifInterface(in)
+              .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+      return value >= ExifInterface.ORIENTATION_NORMAL && value <= ExifInterface.ORIENTATION_ROTATE_270
+          ? value
+          : ExifInterface.ORIENTATION_NORMAL;
+    } catch (IOException | RuntimeException e) {
+      return ExifInterface.ORIENTATION_NORMAL;
+    }
+  }
+
+  /**
+   * Maps a stored {@code width} by {@code height} image onto its upright frame, with the origin
+   * at the upright image's top left.
+   */
+  static Matrix orientationMatrix(int orientation, int width, int height) {
+    final Matrix m = new Matrix();
+    switch (orientation) {
+      case ExifInterface.ORIENTATION_FLIP_HORIZONTAL: // (x, y) -> (w - x, y)
+        m.postScale(-1, 1);
+        m.postTranslate(width, 0);
+        break;
+      case ExifInterface.ORIENTATION_ROTATE_180: // (x, y) -> (w - x, h - y)
+        m.postRotate(180);
+        m.postTranslate(width, height);
+        break;
+      case ExifInterface.ORIENTATION_FLIP_VERTICAL: // (x, y) -> (x, h - y)
+        m.postScale(1, -1);
+        m.postTranslate(0, height);
+        break;
+      case ExifInterface.ORIENTATION_TRANSPOSE: // (x, y) -> (y, x)
+        m.postRotate(90);
+        m.postScale(-1, 1);
+        break;
+      case ExifInterface.ORIENTATION_ROTATE_90: // (x, y) -> (h - y, x)
+        m.postRotate(90);
+        m.postTranslate(height, 0);
+        break;
+      case ExifInterface.ORIENTATION_TRANSVERSE: // (x, y) -> (h - y, w - x)
+        m.postRotate(-90);
+        m.postScale(-1, 1);
+        m.postTranslate(height, width);
+        break;
+      case ExifInterface.ORIENTATION_ROTATE_270: // (x, y) -> (y, w - x)
+        m.postRotate(-90);
+        m.postTranslate(0, width);
+        break;
+      default:
+        break;
+    }
+    return m;
   }
 
   private byte[] readAsset(String assetKey) throws IOException {

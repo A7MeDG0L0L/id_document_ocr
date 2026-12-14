@@ -65,6 +65,10 @@ Show unread fields as empty, and ask the user to type them.
 ### Threading
 - **Model calls** go through a platform channel, so the reader must be used from the root isolate.
 - **Image processing** (decoding aside) runs in short-lived background isolates.
+- **Decoding** runs on the CPU in the plugin on Android, never on the GPU. Flutter's Impeller renderer on OpenGL ES
+  (the fallback on Exynos, older MediaTek, Huawei and some Mali phones) can abort the app when a decoded `ui.Image` is
+  resized or read back on the GPU (flutter#195319). `decodeRgba` is public, so an app can decode its own camera photos
+  the same way. On iOS it decodes with `dart:ui`.
 
 ### Capture tips
 - Crop to the card. `cardRegion` should hug the card's edges.

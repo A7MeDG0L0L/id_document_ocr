@@ -9,6 +9,7 @@ import '../../engine/ctc_decoder.dart';
 import '../../engine/db_postprocess.dart';
 import '../../engine/image_ops.dart';
 import '../../engine/paddle_ocr_engine.dart';
+import '../../native/image_decoder.dart';
 import '../field_result.dart';
 import 'arabic_name_parser.dart';
 import 'egyptian_national_id.dart';
@@ -819,6 +820,8 @@ class EgyptianIdReader {
 /// Decodes an encoded image and returns the [cardRegion] of it, scaled to
 /// [cardWidth] by [cardHeight]. [cardRegion] is in fractions (0 to 1) of the
 /// decoded image, which is how Flutter displays it.
+///
+/// Decodes with [decodeRgba]: on the CPU on Android, never on the GPU.
 Future<RgbaImage> decodeCard(
   Uint8List bytes, {
   ui.Rect cardRegion = const ui.Rect.fromLTWH(0, 0, 1, 1),
@@ -827,26 +830,18 @@ Future<RgbaImage> decodeCard(
 }) async {
   final height =
       cardHeight ?? (cardWidth / EgyptianIdLayout.cardAspectRatio).round();
+  // The upright width, from the header only: no pixels are decoded here.
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   final descriptor = await ui.ImageDescriptor.encoded(buffer);
-  final regionWidth = math.max(1.0, cardRegion.width * descriptor.width);
-  final target = math.min(
-    descriptor.width,
-    (descriptor.width * cardWidth / regionWidth).ceil(),
-  );
-  final codec = await descriptor.instantiateCodec(targetWidth: target);
-  final frame = await codec.getNextFrame();
-  final image = frame.image;
-  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-  final full = RgbaImage(
-    image.width,
-    image.height,
-    data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-  );
-  image.dispose();
-  codec.dispose();
+  final uprightWidth = descriptor.width;
   descriptor.dispose();
   buffer.dispose();
+  final regionWidth = math.max(1.0, cardRegion.width * uprightWidth);
+  final target = math.min(
+    uprightWidth,
+    (uprightWidth * cardWidth / regionWidth).ceil(),
+  );
+  final full = await decodeRgba(bytes, targetWidth: target);
 
   final rect = PixelRect(
     (cardRegion.left * full.width).round(),

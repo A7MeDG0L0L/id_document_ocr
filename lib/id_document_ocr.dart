@@ -13,4 +13,5 @@ export 'src/documents/field_result.dart';
 export 'src/engine/image_ops.dart' show PixelRect, RgbaImage;
 export 'src/engine/paddle_ocr_engine.dart'
     show OcrModels, PaddleOcrEngine, RecognizedLine;
+export 'src/native/image_decoder.dart' show decodeRgba;
 export 'src/native/ort_bridge.dart' show OrtModelSource, OrtSession, OrtTensor;

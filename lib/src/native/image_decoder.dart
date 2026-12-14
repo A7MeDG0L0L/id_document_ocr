@@ -1,0 +1,73 @@
+import 'dart:io' show Platform;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../engine/image_ops.dart';
+
+const MethodChannel _channel = MethodChannel(
+  'io.github.a7medg0l0l/id_document_ocr',
+);
+
+/// Whether [decodeRgba] decodes in the plugin instead of with `dart:ui`.
+/// Null means on Android only. For tests.
+@visibleForTesting
+bool? debugDecodeInPlugin;
+
+/// Decodes [bytes] (an encoded image, such as a camera JPEG) to RGBA,
+/// upright: with its EXIF orientation applied, as Flutter shows it.
+///
+/// With [targetWidth] the image is scaled to that width, and its height
+/// follows as `ui.instantiateImageCodec` computes it
+/// (`targetWidth ~/ (width / height)`).
+///
+/// On Android this runs on the CPU, in the plugin, and never uses the GPU.
+/// Flutter's Impeller renderer on OpenGL ES, the fallback on Exynos, older
+/// MediaTek, Huawei and some Mali phones, can abort the app when a decoded
+/// `ui.Image` is resized or read back on the GPU while a camera preview is
+/// drawing (flutter#195319). Elsewhere it decodes with `dart:ui`.
+///
+/// Throws when [bytes] are not an image the platform can decode: a
+/// [PlatformException] from the plugin, or the `dart:ui` decoder's exception.
+Future<RgbaImage> decodeRgba(Uint8List bytes, {int? targetWidth}) async {
+  if (debugDecodeInPlugin ?? Platform.isAndroid) {
+    try {
+      final reply = await _channel.invokeMapMethod<String, Object?>(
+        'decodeRgba',
+        <String, Object?>{'bytes': bytes, 'targetWidth': targetWidth},
+      );
+      return RgbaImage(
+        reply!['width']! as int,
+        reply['height']! as int,
+        reply['pixels']! as Uint8List,
+      );
+    } on MissingPluginException {
+      // No plugin in this engine (a plain Dart test, or a background
+      // isolate without plugins): fall back to dart:ui.
+    }
+  }
+  return _decodeWithDartUi(bytes, targetWidth);
+}
+
+Future<RgbaImage> _decodeWithDartUi(Uint8List bytes, int? targetWidth) async {
+  final codec = await ui.instantiateImageCodec(bytes, targetWidth: targetWidth);
+  try {
+    final image = (await codec.getNextFrame()).image;
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (data == null) {
+        throw StateError('Could not read the decoded image back.');
+      }
+      return RgbaImage(
+        image.width,
+        image.height,
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    codec.dispose();
+  }
+}
