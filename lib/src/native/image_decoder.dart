@@ -25,8 +25,8 @@ bool? debugDecodeInPlugin;
 /// On Android this runs on the CPU, in the plugin, and never uses the GPU.
 /// Flutter's Impeller renderer on OpenGL ES, the fallback on Exynos, older
 /// MediaTek, Huawei and some Mali phones, can abort the app when a decoded
-/// `ui.Image` is resized or read back on the GPU while a camera preview is
-/// drawing (flutter#195319). Elsewhere it decodes with `dart:ui`.
+/// `ui.Image` is resized or read back on the GPU (flutter#195319); it is
+/// intermittent and needs no camera. Elsewhere it decodes with `dart:ui`.
 ///
 /// Throws when [bytes] are not an image the platform can decode: a
 /// [PlatformException] from the plugin, or the `dart:ui` decoder's exception.

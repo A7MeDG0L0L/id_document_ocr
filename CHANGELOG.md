@@ -8,8 +8,9 @@
   `dart:ui` decodes crashed in 2 of 3 runs there; the CPU decode ran without one.
 * New `decodeRgba(bytes, {targetWidth})`: the decode the reader uses, upright (EXIF orientation
   applied, as Flutter shows it) and sized as `ui.instantiateImageCodec` sizes it. Against
-  `dart:ui` on all eight EXIF orientations it matched pixel for pixel at full size and within
-  1.6/255 on average when scaled.
+  `dart:ui` on an Android emulator, on all eight EXIF orientations, it matched pixel for pixel
+  at full size and within 1.6/255 on average when scaled. On a Galaxy Note 9 the full-size
+  difference was under 1/255 on average.
 * `decodeCard` reads the photo's width from its header and decodes with `decodeRgba`.
 * On Android a native plugin without `decodeRgba` (an app built before this version) is a
   `StateError`, never a silent fall back to the GPU path. Decodes larger than an eighth of

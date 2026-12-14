@@ -47,7 +47,7 @@ import io.flutter.plugin.common.MethodChannel.Result;
  *
  * <p>The decode exists because Flutter's Impeller renderer on OpenGL ES (the fallback on Exynos,
  * older MediaTek, Huawei and some Mali phones) can abort the app when a decoded {@code ui.Image}
- * is resized or read back on the GPU while a camera preview is drawing (flutter#195319).
+ * is resized or read back on the GPU (flutter#195319). It is intermittent and needs no camera.
  */
 public class IdDocumentOcrPlugin implements FlutterPlugin, MethodCallHandler {
   private static final String CHANNEL = "io.github.a7medg0l0l/id_document_ocr";
