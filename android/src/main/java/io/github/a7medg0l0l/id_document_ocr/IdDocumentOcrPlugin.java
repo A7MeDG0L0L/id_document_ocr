@@ -150,7 +150,15 @@ public class IdDocumentOcrPlugin implements FlutterPlugin, MethodCallHandler {
   private void reply(Result result, Work work) {
     try {
       final Object value = work.perform();
-      mainHandler.post(() -> result.success(value));
+      mainHandler.post(
+          () -> {
+            try {
+              result.success(value);
+            } catch (OutOfMemoryError e) {
+              // Encoding the reply copies it on this thread; answer with an error, not a crash.
+              result.error("io_error", "Not enough memory to return the result.", null);
+            }
+          });
     } catch (OrtException e) {
       mainHandler.post(() -> result.error("ort_error", e.getMessage(), null));
     } catch (IOException e) {
@@ -297,10 +305,24 @@ public class IdDocumentOcrPlugin implements FlutterPlugin, MethodCallHandler {
     final boolean swaps = orientation >= ExifInterface.ORIENTATION_TRANSPOSE;
     final int uprightWidth = swaps ? bounds.outHeight : bounds.outWidth;
     final int uprightHeight = swaps ? bounds.outWidth : bounds.outHeight;
-    final int width =
-        requestedWidth != null && requestedWidth > 0 ? requestedWidth : uprightWidth;
+    final boolean scaled = requestedWidth != null && requestedWidth > 0;
+    final int width = scaled ? requestedWidth : uprightWidth;
+    // dart:ui's rule when only a width is given; without one the size stays as it is.
     final int height =
-        Math.max(1, (int) (width / ((double) uprightWidth / uprightHeight)));
+        scaled
+            ? Math.max(1, (int) (width / ((double) uprightWidth / uprightHeight)))
+            : uprightHeight;
+    final long budget = maxPixels();
+    if ((long) width * height > budget) {
+      throw new IOException(
+          "The image is too large to decode at "
+              + width
+              + "x"
+              + height
+              + " (at most "
+              + budget
+              + " pixels here); pass a smaller targetWidth.");
+    }
 
     // Decode at the smallest power-of-two reduction still at least the target size, so the
     // final scale is under 2x and bilinear filtering keeps the detail.
@@ -339,6 +361,14 @@ public class IdDocumentOcrPlugin implements FlutterPlugin, MethodCallHandler {
       decoded.recycle();
       upright.recycle();
     }
+  }
+
+  /**
+   * The most pixels one decode may return. The reply is copied a few times on its way to Dart,
+   * on the platform thread, so it is held to an eighth of the app's heap.
+   */
+  private static long maxPixels() {
+    return Runtime.getRuntime().maxMemory() / 8 / 4;
   }
 
   /** The EXIF orientation of {@code bytes}, or normal when it has none or can't be read. */

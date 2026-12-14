@@ -30,6 +30,9 @@ bool? debugDecodeInPlugin;
 ///
 /// Throws when [bytes] are not an image the platform can decode: a
 /// [PlatformException] from the plugin, or the `dart:ui` decoder's exception.
+/// On Android it throws a [StateError] rather than use the GPU when the
+/// app's native plugin predates this method. Must be called from the root
+/// isolate, or one with a `BackgroundIsolateBinaryMessenger`.
 Future<RgbaImage> decodeRgba(Uint8List bytes, {int? targetWidth}) async {
   if (debugDecodeInPlugin ?? Platform.isAndroid) {
     try {
@@ -43,8 +46,13 @@ Future<RgbaImage> decodeRgba(Uint8List bytes, {int? targetWidth}) async {
         reply['pixels']! as Uint8List,
       );
     } on MissingPluginException {
-      // No plugin in this engine (a plain Dart test, or a background
-      // isolate without plugins): fall back to dart:ui.
+      // Never fall back to dart:ui here: on Android that is the GPU path this
+      // decode exists to avoid. The app was built with an older plugin, for
+      // example a Dart-only patch over a build from before 0.1.0-dev.8.
+      throw StateError(
+        'id_document_ocr: the native plugin has no decodeRgba. Rebuild the '
+        'app with id_document_ocr 0.1.0-dev.8 or later.',
+      );
     }
   }
   return _decodeWithDartUi(bytes, targetWidth);

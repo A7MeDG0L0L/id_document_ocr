@@ -832,10 +832,14 @@ Future<RgbaImage> decodeCard(
       cardHeight ?? (cardWidth / EgyptianIdLayout.cardAspectRatio).round();
   // The upright width, from the header only: no pixels are decoded here.
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-  final descriptor = await ui.ImageDescriptor.encoded(buffer);
-  final uprightWidth = descriptor.width;
-  descriptor.dispose();
-  buffer.dispose();
+  final int uprightWidth;
+  try {
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    uprightWidth = descriptor.width;
+    descriptor.dispose();
+  } finally {
+    buffer.dispose();
+  }
   final regionWidth = math.max(1.0, cardRegion.width * uprightWidth);
   final target = math.min(
     uprightWidth,

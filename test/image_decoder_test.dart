@@ -69,12 +69,13 @@ void main() {
       );
     });
 
-    test('without the plugin it falls back to dart:ui', () async {
-      // No handler: MissingPluginException. dart:ui then rejects the bytes,
-      // which shows the fallback ran.
+    test('a plugin without the method fails; no fallback to the GPU path',
+        () async {
+      // No handler: MissingPluginException, as with an app built before
+      // decodeRgba existed.
       await expectLater(
         decodeRgba(Uint8List.fromList([1, 2, 3])),
-        throwsA(isNot(isA<MissingPluginException>())),
+        throwsA(isA<StateError>()),
       );
     });
   });
