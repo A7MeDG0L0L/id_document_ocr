@@ -219,9 +219,27 @@ class EgyptianIdResult {
 /// of the decoded image's width and height. Pass it from your capture UI;
 /// this version does not find the card by itself.
 class EgyptianIdReader {
-  EgyptianIdReader._(this._engine, this.layout, this.findFieldsByContent);
+  EgyptianIdReader._(this._engine, this.layout, this.findFieldsByContent,
+      {bool ownsEngine = true})
+      : _ownsEngine = ownsEngine;
+
+  /// A reader on [engine], models you have already loaded: for example the
+  /// engine you also run on camera frames to find the card, so the models
+  /// are loaded once. The reader doesn't own [engine]: its [dispose] leaves
+  /// it open, so dispose [engine] yourself once nothing uses it.
+  factory EgyptianIdReader.withEngine(
+    PaddleOcrEngine engine, {
+    EgyptianIdLayout layout = EgyptianIdLayout.standard,
+    bool findFieldsByContent = true,
+  }) =>
+      EgyptianIdReader._(engine, layout, findFieldsByContent,
+          ownsEngine: false);
 
   final PaddleOcrEngine _engine;
+
+  /// Whether [dispose] releases [_engine]: false for
+  /// [EgyptianIdReader.withEngine].
+  final bool _ownsEngine;
 
   /// The field layout in use.
   final EgyptianIdLayout layout;
@@ -727,8 +745,11 @@ class EgyptianIdReader {
   @visibleForTesting
   static void Function(String message)? debugLog;
 
-  /// Releases the models.
-  Future<void> dispose() => _engine.dispose();
+  /// Releases the models, unless the reader was made with
+  /// [EgyptianIdReader.withEngine]: that engine stays open for its owner.
+  Future<void> dispose() async {
+    if (_ownsEngine) await _engine.dispose();
+  }
 
   static const List<String> _subtitleWords = ['بطاقة', 'تحقيق', 'الشخصية'];
 

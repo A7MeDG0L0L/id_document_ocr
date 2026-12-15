@@ -1,3 +1,10 @@
+## 0.1.0-dev.9
+
+* New `EgyptianIdReader.withEngine(engine)`: a reader on a `PaddleOcrEngine` you already loaded,
+  so an app that also runs the engine on camera frames loads the models once instead of twice
+  (about 13 MB of models and two ONNX Runtime sessions less). Its `dispose` leaves the engine
+  open for its owner. `EgyptianIdReader.create` is unchanged and still owns its engine.
+
 ## 0.1.0-dev.8
 
 * Android: photos are decoded on the CPU in the plugin, never on the GPU. On phones where Flutter's

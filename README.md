@@ -54,6 +54,17 @@ print(result.nationalIdMatchesBack); // true, false or null (one side only)
 await reader.dispose();
 ```
 
+Already running a `PaddleOcrEngine` yourself, for example to find text in camera frames? Build the
+reader on it so the models load once:
+
+```dart
+final engine = await PaddleOcrEngine.create();
+final reader = EgyptianIdReader.withEngine(engine);
+// ... engine.detect(frame) for the camera, reader.readFront(...) for the photo ...
+await reader.dispose(); // leaves the engine open
+await engine.dispose();
+```
+
 Each field is a `FieldResult`:
 - `status` is `read` or `unread`.
 - `value` holds the field when it was read.
