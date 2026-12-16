@@ -439,7 +439,9 @@ class EgyptianIdReader {
     card = await _toCardSize(card);
     var titleFound = false;
     if (findFieldsByContent) {
-      final segments = await _readSegments(card);
+      // Only the upper rows matter here (the title and the number print
+      // there): rows further down are not read.
+      final segments = await _readSegments(card, maxCenterY: 0.55);
       titleFound = segments.any((s) =>
           s.rect.centerY < 0.45 * card.height &&
           _titleWords.any(s.text.contains));
@@ -470,9 +472,13 @@ class EgyptianIdReader {
     );
   }
 
-  /// Every text row on the card, recognized, top to bottom. Boxes far apart
-  /// on one row (the birth date beside the number) stay separate rows.
-  Future<List<_Segment>> _readSegments(RgbaImage card) async {
+  /// Every text row on the card whose padded middle is above [maxCenterY] (a
+  /// share of its height), recognized, top to bottom. Boxes far apart on one row
+  /// (the birth date beside the number) stay separate rows.
+  Future<List<_Segment>> _readSegments(
+    RgbaImage card, {
+    double maxCenterY = 1,
+  }) async {
     final boxes = await _engine.detect(card);
     final rows = groupIntoLines(boxes, maxGap: 2.0);
     final segments = <_Segment>[];
@@ -482,6 +488,7 @@ class EgyptianIdReader {
         continue;
       }
       final padded = padRect(rect, 0.15, card.width, card.height);
+      if (padded.centerY >= maxCenterY * card.height) continue;
       final ctc = await _engine.recognize(crop(card, padded));
       segments.add(_Segment(
         padded,
@@ -525,32 +532,42 @@ class EgyptianIdReader {
   ) async {
     final w = card.width;
     final h = card.height;
-    final rows = groupIntoLines(await _engine.detect(card), maxGap: 2.0);
+    final rows = [
+      for (final rect
+          in groupIntoLines(await _engine.detect(card), maxGap: 2.0))
+        if (rect.height >= h * 0.02 && rect.width >= rect.height) rect,
+    ];
     _Segment? number;
     PixelRect? numberRect; // unpadded, as the anchor constants were measured
     PixelRect? title;
+    // The title's second line, in plain type (the first is calligraphy that
+    // rarely reads): the topmost upper row that reads as it. Read top down,
+    // the first match is it, and the rows below it (the names) aren't read.
     for (final rect in rows) {
-      if (rect.height < h * 0.02 || rect.width < rect.height) continue;
-      final y = rect.centerY / h;
-      final lower = y > 0.45 && rect.width > 0.25 * w;
-      final upper = y < 0.40;
-      if (!lower && !upper) continue;
+      if (rect.centerY / h >= 0.40) continue;
+      final ctc =
+          await _engine.recognize(crop(card, padRect(rect, 0.15, w, h)));
+      final text = foldPresentationForms(visualToLogical(ctc.tokens).join());
+      if (_subtitleWords.any(text.contains) || looksLikeSubtitle(text)) {
+        title = rect;
+        break;
+      }
+    }
+    // The number, read bottom up where it prints: the first wide lower row
+    // with 14 digits or more ends the search, so the address above it isn't
+    // read. Else the lower row with the most digits (at least 10; a tie goes
+    // to the upper row). A 14-digit row below the card's own (possible only
+    // with something besides the card in the crop) now wins over it.
+    for (final rect in rows.reversed) {
+      if (rect.centerY / h <= 0.45 || rect.width <= 0.25 * w) continue;
       final padded = padRect(rect, 0.15, w, h);
       final ctc = await _engine.recognize(crop(card, padded));
-      if (lower) {
-        final digits = ctc.tokens.where((t) => digitValue(t) != null).length;
-        if (digits >= 10 && digits > (number?.digits ?? 0)) {
-          number = _Segment(padded, '', ctc.tokens, ctc.confidence, digits);
-          numberRect = rect;
-        }
-      } else {
-        final text = foldPresentationForms(visualToLogical(ctc.tokens).join());
-        // The title's second line, in plain type (the first is calligraphy
-        // that rarely reads).
-        if (_subtitleWords.any(text.contains) || looksLikeSubtitle(text)) {
-          if (title == null || rect.top < title.top) title = rect;
-        }
+      final digits = ctc.tokens.where((t) => digitValue(t) != null).length;
+      if (digits >= 10 && digits >= (number?.digits ?? 0)) {
+        number = _Segment(padded, '', ctc.tokens, ctc.confidence, digits);
+        numberRect = rect;
       }
+      if (digits >= 14) break;
     }
     debugLog?.call('anchors w=$w h=$h '
         'title=${title == null ? '-' : '${title.left},${title.top},${title.right},${title.bottom}'} '
@@ -734,7 +751,7 @@ class EgyptianIdReader {
     ).clampTo(card.width, card.height);
   }
 
-  /// Reads of the number that must agree on it (of four or more).
+  /// Reads of the number that must agree on it (of up to four).
   static const int minNationalIdVotes = 2;
 
   /// How much each name line is padded, above and below, before it is
@@ -785,7 +802,7 @@ class EgyptianIdReader {
       );
 
   /// Reads the number several ways (as found, stretched sideways, with CLAHE,
-  /// and both) and keeps the valid 14-digit number most reads agree on.
+  /// and both) until a valid 14-digit number has [minNationalIdVotes] votes.
   Future<FieldResult<EgyptianNationalId>> _readNationalId(
     RgbaImage region, {
     bool splitOnSlash = false,
@@ -810,8 +827,9 @@ class EgyptianIdReader {
   }
 
   /// Reads the number row [lineImage] several ways (as found, stretched
-  /// sideways, with CLAHE, and both) and keeps the valid 14-digit number most
-  /// reads agree on. [firstReads] are reads already made of it.
+  /// sideways, with CLAHE, and both), stopping once a valid 14-digit number
+  /// has [minNationalIdVotes] votes; if several do, the most votes, then the
+  /// higher confidence. [firstReads] are reads already made of it.
   Future<FieldResult<EgyptianNationalId>> _voteNationalId(
     RgbaImage lineImage,
     List<(List<String>, double)> firstReads, {
@@ -827,7 +845,24 @@ class EgyptianIdReader {
     });
 
     final reads = <(List<String>, double)>[...firstReads];
+    // Each variant costs a model run: once a valid number has the votes it
+    // needs, the rest are not read.
+    bool settled() {
+      final counts = <String, int>{};
+      for (final (tokens, _) in reads) {
+        for (final part in splitOnSlash ? _splitOnSlash(tokens) : [tokens]) {
+          for (final candidate in nationalIdCandidates(part).toSet()) {
+            if (EgyptianNationalId.tryParse(candidate) == null) continue;
+            final n = counts[candidate] = (counts[candidate] ?? 0) + 1;
+            if (n >= minNationalIdVotes) return true;
+          }
+        }
+      }
+      return false;
+    }
+
     for (final variant in variants) {
+      if (settled()) break;
       final ctc = await _engine.recognize(variant);
       reads.add((ctc.tokens, ctc.confidence));
     }

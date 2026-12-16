@@ -1,3 +1,19 @@
+## 0.1.0-dev.10
+
+* Faster reads: fewer model runs per side.
+  * The front's anchor search reads the upper rows top down only until it finds the title's
+    second line, and the lower rows bottom up only until a row holds 14 digits or more. When
+    both anchors are found, the names and the address are no longer recognized there.
+  * The back recognizes only rows in its upper part, where the title and the number print.
+  * The number stops reading its variants (stretched, CLAHE, both) once a valid number has
+    `minNationalIdVotes` votes. `FieldResult.reads`, `votes` and `confidence` reflect what was
+    read.
+  * Differences from 0.1.0-dev.9, only with something besides the card in the crop: a
+    14-digit row below the card's own number now wins over it; and when two different valid
+    numbers each get two votes, the first to reach two wins (it was the higher confidence).
+  * On the 93 labelled card fronts, at all 7 crop positions, every count is unchanged; reads
+    were about 20% faster on an Android emulator. Backs have no labelled set.
+
 ## 0.1.0-dev.9
 
 * New `EgyptianIdReader.withEngine(engine)`: a reader on a `PaddleOcrEngine` you already loaded,
